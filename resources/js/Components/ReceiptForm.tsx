@@ -13,8 +13,10 @@ export type ReceiptLot = {
 export type ReceiptProduct = {
     id: number;
     name: string;
+    item_number: string;
     sku: string;
     unit: string;
+    default_lot_code: string | null;
     brand_id: number | null;
     brand_code: string | null;
     lots: ReceiptLot[];
@@ -30,6 +32,7 @@ export type RecentMovement = {
 
 type ReceiptItemData = {
     product_id: string;
+    item_number: string;
     sku: string;
     item_name: string;
     lot_code: string;
@@ -68,6 +71,7 @@ type ReceiptSlipFormData = {
 function emptyItem(): ReceiptItemData {
     return {
         product_id: '',
+        item_number: '',
         sku: '',
         item_name: '',
         lot_code: '',
@@ -365,13 +369,16 @@ export default function ReceiptForm({
                                                                     (option) => String(option.id) === event.target.value,
                                                                 );
                                                                 const firstLot = product?.lots[0];
+                                                                const lotCode = product?.default_lot_code || firstLot?.lot_code || '';
+                                                                const matchedLot = product?.lots.find((lot) => lot.lot_code === lotCode);
                                                                 updateItem(index, {
                                                                     product_id: event.target.value,
+                                                                    item_number: product?.item_number ?? '',
                                                                     sku: product?.sku ?? '',
                                                                     item_name: product?.name ?? '',
                                                                     uom: product?.unit ?? '',
-                                                                    lot_code: firstLot?.lot_code ?? '',
-                                                                    expired_date: firstLot?.expired_date ?? '',
+                                                                    lot_code: lotCode,
+                                                                    expired_date: matchedLot?.expired_date ?? '',
                                                                 });
 
                                                                 if (index === 0) {
@@ -385,10 +392,17 @@ export default function ReceiptForm({
                                                             <option value="">Pilih produk gudang</option>
                                                             {availableProducts.map((product) => (
                                                                 <option key={product.id} value={product.id}>
-                                                                    {product.name} ({product.sku})
+                                                                    {product.name} (Item Number: {product.item_number}{product.sku ? ` · SKU: ${product.sku}` : ''})
                                                                 </option>
                                                             ))}
                                                         </Select>
+                                                    </Field>
+                                                    <Field label="Item Number" error={itemError(index, 'item_number')}>
+                                                        <Input
+                                                            value={item.item_number}
+                                                            onChange={(event) => updateItem(index, { item_number: event.target.value })}
+                                                            required
+                                                        />
                                                     </Field>
                                                     <Field label="SKU" error={itemError(index, 'sku')}>
                                                         <Input

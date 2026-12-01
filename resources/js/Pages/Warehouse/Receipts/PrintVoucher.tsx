@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 export type ReceiptSlipItem = {
     id: number;
+    item_number: string;
     sku: string;
     item_name: string;
     lot_code: string | null;
@@ -223,6 +224,7 @@ export default function PrintVoucher({ slip }: { slip: ReceiptSlip }) {
 
                 <table className="mrs-voucher-table mrs-items-table">
                     <colgroup>
+                        <col className="mrs-item-number-column" />
                         <col className="mrs-sku-column" />
                         <col className="mrs-lot-column" />
                         <col className="mrs-item-name-column" />
@@ -234,6 +236,7 @@ export default function PrintVoucher({ slip }: { slip: ReceiptSlip }) {
                     </colgroup>
                     <thead>
                         <tr>
+                            <th>Item Number</th>
                             <th>SKU</th>
                             <th>Lot Code</th>
                             <th>Item Name</th>
@@ -247,6 +250,7 @@ export default function PrintVoucher({ slip }: { slip: ReceiptSlip }) {
                     <tbody>
                         {slip.items.map((item) => (
                             <tr key={item.id}>
+                                <td className="mrs-centered-cell">{display(item.item_number)}</td>
                                 <td className="mrs-centered-cell">{display(item.sku)}</td>
                                 <td className="mrs-centered-cell">{display(item.lot_code)}</td>
                                 <td>{display(item.item_name)}</td>

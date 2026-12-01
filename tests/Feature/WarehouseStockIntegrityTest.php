@@ -131,7 +131,7 @@ class WarehouseStockIntegrityTest extends TestCase
                 ->has('teamMembers', 3));
     }
 
-    public function test_mrv_form_prefills_the_fjp_and_saves_its_school_and_assigned_team_member(): void
+    public function test_mrv_form_does_not_offer_fjp_selection_and_store_preserves_event_links(): void
     {
         $this->seedWorkspaceData();
         $pic = $this->user('pic@indosakti.com');
@@ -142,10 +142,9 @@ class WarehouseStockIntegrityTest extends TestCase
             ->get(route('warehouse.mrv.create', ['event' => $event->id]))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Warehouse/Mrv/Form')
-                ->where('initialEventId', $event->id));
-        $eventOption = collect($form->inertiaProps('events'))->firstWhere('id', $event->id);
-        $this->assertSame([$teamMember->id], collect($eventOption['members'])->pluck('id')->all());
+                ->component('Warehouse/Mrv/Form'));
+        $this->assertArrayNotHasKey('events', $form->inertiaProps());
+        $this->assertArrayNotHasKey('initialEventId', $form->inertiaProps());
 
         $this->actingAs($pic)
             ->post(route('warehouse.mrv.store'), [
@@ -601,7 +600,7 @@ class WarehouseStockIntegrityTest extends TestCase
                     ],
                     ['item' => '', 'qty' => '', 'uom' => '', 'remarks' => ''],
                 ],
-                'venue_names' => ['SDN Bantar Gebang V'],
+                'venue_names' => ['SDN Bantar Gebang V', 'SDN Bantar Gebang VI'],
                 'items' => [[
                     'product_id' => $product->id,
                     'lot_no' => 'LOT-001',
@@ -628,7 +627,8 @@ class WarehouseStockIntegrityTest extends TestCase
         $this->assertNull($mrv->event_id);
         $this->assertSame('MRV-MANUAL-2026-014', $mrv->mrv_number);
         $this->assertSame('Minggu 42 - revisi PIC', $mrv->week_label);
-        $this->assertSame(['SDN Bantar Gebang V'], $mrv->school_names);
+        $this->assertSame(['SDN Bantar Gebang V', 'SDN Bantar Gebang VI'], $mrv->school_names);
+        $this->assertSame(['SDN Bantar Gebang V', 'SDN Bantar Gebang VI'], $mrv->venue_names);
         $this->assertSame('FJP-20261014-001', $mrv->team_no);
         $this->assertSame('MILO', $mrv->brand_name);
         $this->assertSame('SDN Bantar Gebang V', $mrv->venue_name);

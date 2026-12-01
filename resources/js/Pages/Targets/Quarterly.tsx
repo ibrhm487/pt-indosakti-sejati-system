@@ -14,72 +14,108 @@ import {
     TR,
 } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
-import { formatNumber } from '@/lib/utils';
+import { formatDate, formatNumber } from '@/lib/utils';
 import { Head, router, useForm } from '@inertiajs/react';
 import { Pencil } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 
-type BrandTarget = {
+type Brand = {
     id: number;
     name: string;
+};
+
+type QuarterTarget = {
+    id: number;
+    quarter: number | null;
+    name: string;
+    start_date: string | null;
+    end_date: string | null;
+    start_month: number;
+    end_month: number;
     target_cups: number;
     actual_cups: number;
+    remaining_cups: number;
     percentage: number;
     target_shifts: number;
     actual_shifts: number;
+    remaining_shifts: number;
     shift_percentage: number;
+    is_manual_rule: boolean;
     is_configured: boolean;
 };
 
+type FilterForm = {
+    year: number;
+    brand: number | null;
+};
+
+const MONTHS = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+];
+
 function EditTargetModal({
-    brand,
+    period,
+    brandId,
+    brandName,
     year,
-    quarter,
     onClose,
 }: {
-    brand: BrandTarget | null;
+    period: QuarterTarget | null;
+    brandId: number | null;
+    brandName: string;
     year: number;
-    quarter: number;
     onClose: () => void;
 }) {
     const { data, setData, put, processing, errors, reset } = useForm({
-        target_cups: String(brand?.target_cups ?? 0),
-        target_shifts: String(brand?.target_shifts ?? 0),
+        target_cups: String(period?.target_cups ?? 0),
+        target_shifts: String(period?.target_shifts ?? 0),
         year,
-        quarter,
+        quarter: period?.quarter ?? 1,
     });
 
     useEffect(() => {
-        if (brand) {
+        if (period) {
             reset();
             setData({
-                target_cups: String(brand.target_cups),
-                target_shifts: String(brand.target_shifts),
+                target_cups: String(period.target_cups),
+                target_shifts: String(period.target_shifts),
                 year,
-                quarter,
+                quarter: period.quarter ?? 1,
             });
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [brand, year, quarter]);
+    }, [period, year]);
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (!brand) return;
-        put(route('quarterly-targets.update', brand.id), {
+        if (!period || !brandId) return;
+
+        put(route('quarterly-targets.update', brandId), {
             preserveScroll: true,
-            onSuccess: () => onClose(),
+            onSuccess: onClose,
         });
     };
 
     return (
         <Modal
-            open={brand !== null}
+            open={period !== null}
             onClose={onClose}
             size="sm"
-            title="Atur Target Kuartal"
+            title="Edit Target Kuartal"
             description={
-                brand
-                    ? `Target shift dan cups brand ${brand.name} untuk kuartal yang dipilih.`
+                period
+                    ? `Target untuk ${period.name} brand ${brandName}.`
                     : undefined
             }
             footer={
@@ -118,15 +154,11 @@ function EditTargetModal({
                         aria-invalid={Boolean(errors.target_shifts)}
                     />
                 </Field>
-                <Field
-                    label="Target Cups"
-                    error={errors.target_cups}
-                >
+                <Field label="Target Cups" error={errors.target_cups}>
                     <Input
                         type="number"
                         min={0}
                         step={1}
-                        autoFocus
                         value={data.target_cups}
                         onChange={(event) =>
                             setData('target_cups', event.target.value)
@@ -135,9 +167,10 @@ function EditTargetModal({
                     />
                 </Field>
                 <p className="text-xs text-muted">
-                    Berlaku untuk Q{quarter} {year}. Realisasi saat ini{' '}
-                    {brand ? formatNumber(brand.actual_shifts) : 0} shift dan{' '}
-                    {brand ? formatNumber(brand.actual_cups) : 0} cups, dihitung saat MRV keluar dari gudang.
+                    Realisasi menghitung satu shift per grup tim FJP Done dan
+                    jumlah siswa yang diisi manual sebagai cups. Realisasi saat
+                    ini {period ? formatNumber(period.actual_shifts) : 0} shift
+                    dan {period ? formatNumber(period.actual_cups) : 0} cups.
                 </p>
             </form>
         </Modal>
@@ -146,25 +179,38 @@ function EditTargetModal({
 
 export default function QuarterlyTargets({
     brands,
+    brandId,
     filters,
-    quarters,
+    periods,
 }: {
-    brands: BrandTarget[];
-    filters: { year: number; quarter: number };
-    quarters: { value: number; label: string }[];
+    brands: Brand[];
+    brandId: number | null;
+    filters: FilterForm;
+    periods: QuarterTarget[];
 }) {
-    const [editing, setEditing] = useState<BrandTarget | null>(null);
+    const [editing, setEditing] = useState<QuarterTarget | null>(null);
+    const brandName = brands.find((brand) => brand.id === brandId)?.name ?? '—';
 
     const submitFilter = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        const selectedBrand = Number(form.get('brand')) || null;
+
         router.get(
             route('quarterly-targets.index'),
             {
                 year: Number(form.get('year')),
-                quarter: Number(form.get('quarter')),
+                brand: selectedBrand,
             },
             { preserveState: true, preserveScroll: true },
+        );
+    };
+
+    const manageQuarters = () => {
+        router.get(
+            route('fjp.quarterly-targets.index'),
+            { brand: brandId, year: filters.year },
+            { preserveScroll: true },
         );
     };
 
@@ -173,8 +219,23 @@ export default function QuarterlyTargets({
             <Head title="Target Kuartal" />
             <PageHeader
                 title="Target Kuartal per Brand"
-                subtitle="Realisasi dihitung saat produk benar-benar keluar dari gudang melalui MRV."
-            />
+                subtitle="Satu tim FJP berstatus Done dihitung satu shift; jumlah siswa yang diisi manual mengurangi sisa cups."
+            >
+                <Button
+                    type="button"
+                    variant="primary"
+                    disabled={!brandId}
+                    onClick={manageQuarters}
+                >
+                    Tambah / Edit Kuartal
+                </Button>
+            </PageHeader>
+
+            <p className="mb-4 text-sm text-muted">
+                Target kuartal adalah nilai tetap. Menghapus FJP berstatus Done
+                mengurangi realisasi dan menambah sisa target setelah data dimuat
+                ulang.
+            </p>
 
             <Card className="mb-4 p-4">
                 <form
@@ -188,19 +249,18 @@ export default function QuarterlyTargets({
                             min={2000}
                             max={2100}
                             defaultValue={filters.year}
+                            required
                         />
                     </Field>
-                    <Field label="Kuartal" className="mb-0 sm:w-52">
+                    <Field label="Brand" className="mb-0 sm:w-52">
                         <Select
-                            name="quarter"
-                            defaultValue={filters.quarter}
+                            name="brand"
+                            defaultValue={brandId ?? ''}
+                            required
                         >
-                            {quarters.map((quarter) => (
-                                <option
-                                    key={quarter.value}
-                                    value={quarter.value}
-                                >
-                                    {quarter.label}
+                            {brands.map((brand) => (
+                                <option key={brand.id} value={brand.id}>
+                                    {brand.name}
                                 </option>
                             ))}
                         </Select>
@@ -217,53 +277,66 @@ export default function QuarterlyTargets({
                         title="Belum ada brand aktif"
                         description="Aktifkan brand di Data Master untuk mengatur targetnya."
                     />
+                ) : periods.length === 0 ? (
+                    <EmptyState
+                        title="Belum ada kuartal"
+                        description={`Tambahkan kuartal untuk ${brandName} tahun ${filters.year}.`}
+                    />
                 ) : (
                     <Table>
                         <THead>
                             <TR>
-                                <TH>Brand</TH>
-                                <TH className="text-right">Shift aktual / target</TH>
-                                <TH className="text-right">Cups aktual / target</TH>
+                                <TH>Nama Kuartal</TH>
+                                <TH className="text-right">Sisa shift / target</TH>
+                                <TH className="text-right">Sisa cups / target</TH>
                                 <TH className="text-right">Pencapaian</TH>
-                                <TH className="w-20" />
+                                <TH className="w-28" />
                             </TR>
                         </THead>
                         <TBody>
-                            {brands.map((brand) => {
+                            {periods.map((period) => {
                                 const reached =
-                                    brand.percentage >= 100 &&
-                                    brand.target_cups > 0;
+                                    period.percentage >= 100 &&
+                                    period.target_cups > 0;
+                                const dateLabel =
+                                    period.start_date && period.end_date
+                                        ? `${formatDate(period.start_date)}–${formatDate(period.end_date)}`
+                                        : `${MONTHS[period.start_month - 1]}–${MONTHS[period.end_month - 1]}`;
+
                                 return (
-                                    <TR key={brand.id}>
+                                    <TR key={`${period.is_manual_rule ? 'rule' : 'legacy'}-${period.id}`}>
                                         <TD>
                                             <p className="font-medium text-text">
-                                                {brand.name}
+                                                {period.name}
                                             </p>
-                                            {!brand.is_configured && (
+                                            <p className="text-xs text-muted">
+                                                {brandName} · {filters.year} · {dateLabel}
+                                            </p>
+                                            {!period.is_configured && (
                                                 <p className="text-xs text-muted">
-                                                    Menggunakan target default
-                                                    brand
+                                                    Menggunakan target default brand
                                                 </p>
                                             )}
                                         </TD>
                                         <TD className="text-right font-mono">
-                                            {formatNumber(brand.actual_shifts)} / {formatNumber(brand.target_shifts)}
+                                            {formatNumber(period.remaining_shifts)} / {formatNumber(period.target_shifts)}
                                             <span className="block text-xs text-muted">
-                                                {brand.target_shifts > 0 ? `${brand.shift_percentage.toFixed(1)}%` : '—'}
+                                                {formatNumber(period.actual_shifts)} selesai · {period.target_shifts > 0 ? `${period.shift_percentage.toFixed(1)}%` : '—'}
                                             </span>
                                         </TD>
                                         <TD className="text-right font-mono">
-                                            {formatNumber(brand.actual_cups)} / {formatNumber(brand.target_cups)}
+                                            {formatNumber(period.remaining_cups)} / {formatNumber(period.target_cups)}
+                                            <span className="block text-xs text-muted">
+                                                {formatNumber(period.actual_cups)} sudah tercapai
+                                            </span>
                                         </TD>
                                         <TD className="min-w-40">
                                             <div className="flex items-center justify-end gap-2">
                                                 <div
                                                     className="h-2 w-20 overflow-hidden rounded-full bg-page"
                                                     role="progressbar"
-                                                    aria-label={`Pencapaian ${brand.name}`}
-                                                    aria-valuenow={
-                                                        brand.percentage
-                                                    }
+                                                    aria-label={`Pencapaian ${brandName} ${period.name}`}
+                                                    aria-valuenow={period.percentage}
                                                     aria-valuemin={0}
                                                     aria-valuemax={100}
                                                 >
@@ -274,32 +347,39 @@ export default function QuarterlyTargets({
                                                                 : 'bg-primary'
                                                         }`}
                                                         style={{
-                                                            width: `${Math.min(
-                                                                brand.percentage,
-                                                                100,
-                                                            )}%`,
+                                                            width: `${Math.min(period.percentage, 100)}%`,
                                                         }}
                                                     />
                                                 </div>
                                                 <span className="w-14 text-right text-sm tabular-nums">
-                                                    {brand.target_cups > 0
-                                                        ? `${brand.percentage.toFixed(1)}%`
+                                                    {period.target_cups > 0
+                                                        ? `${period.percentage.toFixed(1)}%`
                                                         : '-'}
                                                 </span>
                                             </div>
                                         </TD>
                                         <TD className="text-right">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() =>
-                                                    setEditing(brand)
-                                                }
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                                Edit
-                                            </Button>
+                                            {period.is_manual_rule ? (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={manageQuarters}
+                                                >
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                    Kelola
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => setEditing(period)}
+                                                >
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                    Edit
+                                                </Button>
+                                            )}
                                         </TD>
                                     </TR>
                                 );
@@ -310,9 +390,10 @@ export default function QuarterlyTargets({
             </CardTable>
 
             <EditTargetModal
-                brand={editing}
+                period={editing}
+                brandId={brandId}
+                brandName={brandName}
                 year={filters.year}
-                quarter={filters.quarter}
                 onClose={() => setEditing(null)}
             />
         </AppLayout>

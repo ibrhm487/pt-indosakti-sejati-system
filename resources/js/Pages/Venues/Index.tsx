@@ -41,13 +41,12 @@ type VenueFormData = {
     province: string;
     contact_name: string;
     contact_phone: string;
-    latitude: string;
-    longitude: string;
+    event_date: string;
 };
 
 const EMPTY_FORM: VenueFormData = {
     name: '', is_school: false, npsn: '', address: '', city: '', province: '',
-    contact_name: '', contact_phone: '', latitude: '', longitude: '',
+    contact_name: '', contact_phone: '', event_date: '',
 };
 
 export default function VenuesIndex({
@@ -65,7 +64,7 @@ export default function VenuesIndex({
 }) {
     const [createOpen, setCreateOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const form = useForm<VenueFormData>(EMPTY_FORM);
+    const form = useForm<VenueFormData>({ ...EMPTY_FORM, event_date: selectedDate });
     const filteredVenues = useMemo(() => {
         const normalizedSearch = search.trim().toLocaleLowerCase('id');
 
@@ -85,6 +84,11 @@ export default function VenuesIndex({
         });
     };
 
+    const openCreateForm = () => {
+        form.setData('event_date', selectedDate);
+        setCreateOpen(true);
+    };
+
     const submit = (event: FormEvent) => {
         event.preventDefault();
         form.post(route('venues.store'), {
@@ -102,7 +106,7 @@ export default function VenuesIndex({
                 title="Lokasi & Venue"
                 subtitle="Tampilkan lokasi berdasarkan jadwal harian; kota dan provinsi hanya menjadi informasi."
             >
-                {canCreate && <Button variant="primary" onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" /> Tambah Venue</Button>}
+                {canCreate && <Button variant="primary" onClick={openCreateForm}><Plus className="h-4 w-4" /> Tambah Venue</Button>}
             </PageHeader>
 
             {pendingCount > 0 && (
@@ -235,13 +239,9 @@ export default function VenuesIndex({
                     <label className="space-y-1 text-xs font-medium text-muted">Telepon Kontak
                         <Input value={form.data.contact_phone} onChange={(event) => form.setData('contact_phone', event.target.value)} />
                     </label>
-                    <label className="space-y-1 text-xs font-medium text-muted">Latitude
-                        <Input type="number" step="any" value={form.data.latitude} onChange={(event) => form.setData('latitude', event.target.value)} />
-                        {form.errors.latitude && <span className="block text-danger">{form.errors.latitude}</span>}
-                    </label>
-                    <label className="space-y-1 text-xs font-medium text-muted">Longitude
-                        <Input type="number" step="any" value={form.data.longitude} onChange={(event) => form.setData('longitude', event.target.value)} />
-                        {form.errors.longitude && <span className="block text-danger">{form.errors.longitude}</span>}
+                    <label className="space-y-1 text-xs font-medium text-muted">Tanggal Event
+                        <Input type="date" value={form.data.event_date} onChange={(event) => form.setData('event_date', event.target.value)} required />
+                        {form.errors.event_date && <span className="block text-danger">{form.errors.event_date}</span>}
                     </label>
                 </form>
             </Modal>

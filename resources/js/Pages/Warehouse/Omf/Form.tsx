@@ -27,6 +27,7 @@ export type OmfProduct = {
     name: string;
     sku: string;
     unit: string;
+    brand_id: number | null;
     brand: string | null;
     brand_code: string | null;
     available: number;
@@ -120,6 +121,23 @@ export default function OmfForm({
             expired_date: firstLot?.expired_date ?? '',
             quantity: '',
         });
+
+        // Like MRS/MRV, derive the automatic document number from the first selected product.
+        if (index === 0 && !data.omf_number_manual) {
+            if (product?.brand_id) {
+                setData('brand_id', String(product.brand_id));
+            }
+            setData(
+                'omf_number',
+                formatDocumentNumberPreview(
+                    data.omf_number,
+                    data.issued_date,
+                    product?.brand_code
+                        ?? brands.find((brand) => String(brand.id) === data.brand_id)?.code
+                        ?? null,
+                ),
+            );
+        }
     };
 
     const chooseLot = (index: number, lotCode: string) => {

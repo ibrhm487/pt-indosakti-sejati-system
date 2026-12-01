@@ -110,10 +110,55 @@ html {
     }
 }
 
+.login-hero {
+    position: relative;
+    isolation: isolate;
+}
+
+.login-hero::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(
+        620px circle at var(--login-pointer-x, 30%) var(--login-pointer-y, 25%),
+        rgba(239, 119, 124, 0.11),
+        transparent 60%
+    );
+    content: '';
+    pointer-events: none;
+}
+
+.login-grain {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.08) 0.6px, transparent 0.6px);
+    background-size: 8px 8px;
+}
+
+.login-paper {
+    background-image: radial-gradient(rgba(17, 23, 34, 0.055) 0.6px, transparent 0.6px);
+    background-size: 9px 9px;
+}
+
+.login-alert {
+    animation: login-alert-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes login-alert-in {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.98);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .auth-enter,
     .auth-overlay-enter,
-    .auth-loading-line::after {
+    .auth-loading-line::after,
+    .login-alert {
         animation: none;
     }
 }
@@ -401,13 +446,14 @@ html {
     padding: 2.5mm 2mm;
 }
 
-.mrs-sku-column { width: 12%; }
-.mrs-lot-column { width: 12%; }
-.mrs-item-name-column { width: 22%; }
-.mrs-description-column { width: 15%; }
+.mrs-item-number-column { width: 10%; }
+.mrs-sku-column { width: 10%; }
+.mrs-lot-column { width: 10%; }
+.mrs-item-name-column { width: 20%; }
+.mrs-description-column { width: 13%; }
 .mrs-quantity-column { width: 10%; }
-.mrs-expiry-column { width: 10%; }
-.mrs-status-column { width: 9%; }
+.mrs-expiry-column { width: 9%; }
+.mrs-status-column { width: 8%; }
 .mrs-remark-column { width: 10%; }
 
 .mrs-quantity-cell {

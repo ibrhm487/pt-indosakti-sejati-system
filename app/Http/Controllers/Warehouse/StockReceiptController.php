@@ -103,12 +103,14 @@ class StockReceiptController extends Controller
             'products' => Product::where('is_active', true)
                 ->with('brand:id,code')
                 ->orderBy('name')
-                ->get(['id', 'name', 'sku', 'unit', 'brand_id'])
+                ->get(['id', 'name', 'sku', 'package_sku', 'unit', 'brand_id', 'default_lot_code'])
                 ->map(fn (Product $product) => [
                     'id' => $product->id,
                     'name' => $product->name,
-                    'sku' => $product->sku,
+                    'item_number' => $product->sku,
+                    'sku' => $product->package_sku ?? '',
                     'unit' => $product->unit,
+                    'default_lot_code' => $product->default_lot_code,
                     'brand_id' => $product->brand_id,
                     'brand_code' => $product->brand?->code,
                     'lots' => $lotStock->lots($product),
@@ -165,6 +167,7 @@ class StockReceiptController extends Controller
                 'items' => $slip->items->map(fn (StockReceiptSlipItem $item) => [
                     'id' => $item->id,
                     'product_id' => $item->product_id,
+                    'item_number' => $item->item_number,
                     'sku' => $item->sku,
                     'item_name' => $item->item_name,
                     'lot_code' => $item->lot_code,
@@ -295,6 +298,7 @@ class StockReceiptController extends Controller
             'notes' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1', 'max:50'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id,is_active,1'],
+            'items.*.item_number' => ['required', 'string', 'max:100'],
             'items.*.sku' => ['required', 'string', 'max:100'],
             'items.*.item_name' => ['required', 'string', 'max:255'],
             'items.*.lot_code' => ['nullable', 'string', 'max:100'],

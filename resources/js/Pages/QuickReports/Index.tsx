@@ -27,22 +27,25 @@ export default function QuickReportsIndex({
             <Head title="Quick Report" />
             <PageHeader
                 title="Quick Report"
-                subtitle="Pilih tugas event, lengkapi form, lalu kirim laporan foto/video sekaligus absensi."
+                subtitle="Buat laporan kegiatan manual, isi KPI, lalu kirim dokumentasi foto/video."
             >
-                {canCreate && events.length > 0 && (
+                {canCreate && (
                     <Link href={route('quick-reports.create')}>
                         <Button variant="primary">
-                            <Plus className="h-4 w-4" /> Buat Quick Report
+                            <Plus className="h-4 w-4" /> Buat Quick Report Manual
                         </Button>
                     </Link>
                 )}
+                <Link href={route('quick-reports.history')}>
+                    <Button variant="outline">Riwayat Quick Report</Button>
+                </Link>
             </PageHeader>
 
             {tasks.length === 0 ? (
                 <Card>
                     <EmptyState
                         title="Belum ada tugas laporan"
-                        description="Tugas muncul setelah PIC menugaskan Anda pada event yang siap dilaporkan."
+                        description="Anda tetap bisa membuat Quick Report secara manual menggunakan tombol di atas."
                     />
                 </Card>
             ) : (

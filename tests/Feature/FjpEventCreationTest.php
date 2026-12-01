@@ -68,6 +68,43 @@ class FjpEventCreationTest extends TestCase
         $this->assertDatabaseMissing('events', ['fjp_id' => $fjp->id]);
     }
 
+    public function test_creating_an_fjp_requires_a_brand(): void
+    {
+        $permitter = $this->user('permitter@indosakti.com');
+
+        $this->actingAs($permitter)
+            ->from(route('fjp.index'))
+            ->post(route('fjp.store'), [
+                'school_name' => 'SDN Tanpa Brand',
+                'npsn' => '20999003',
+            ])
+            ->assertRedirect(route('fjp.index'))
+            ->assertSessionHasErrors([
+                'brand_id' => 'The brand id field is required.',
+            ]);
+
+        $this->assertDatabaseMissing('fjp', ['npsn' => '20999003']);
+    }
+
+    public function test_legacy_fjp_without_a_brand_can_be_assigned_one_when_updated(): void
+    {
+        $permitter = $this->user('permitter@indosakti.com');
+        [$brand, $type] = $this->brandAndSchoolType('milo');
+        $fjp = $this->createFjp(['brand_id' => null]);
+
+        $this->actingAs($permitter)
+            ->put(route('fjp.update', $fjp), [
+                'brand_id' => $brand->id,
+                'event_type_id' => $type->id,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('fjp', [
+            'id' => $fjp->id,
+            'brand_id' => $brand->id,
+        ]);
+    }
+
     public function test_creating_an_fjp_reuses_an_existing_school_venue_by_npsn(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
@@ -535,13 +572,12 @@ class FjpEventCreationTest extends TestCase
         $event->update(['status' => EventStatus::PLANNING]);
 
         $this->actingAs($pic)
-            ->get(route('fjp.team-assignment', ['search' => 'SDN Tim Perencanaan']))
+            ->get(route('team-schedules.index', ['search' => 'SDN Tim Perencanaan']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Fjp/TeamAssignment')
-                ->where('canAssignTeamMembers', true)
-                ->where('rows.data.0.id', $fjp->id)
-                ->where('rows.data.0.team_editable', true));
+                ->component('TeamSchedules/Index')
+                ->where('canAssignMembers', true)
+                ->where('rows.data', []));
 
         $this->actingAs($pic)
             ->from(route('fjp.index'))
@@ -638,7 +674,7 @@ class FjpEventCreationTest extends TestCase
         $this->assertDatabaseMissing('events', ['fjp_id' => $fjp->id]);
     }
 
-    public function test_pic_sees_saved_team_assignment_on_the_dedicated_page(): void
+    public function test_fjp_team_assignment_does_not_appear_in_standalone_team_schedules(): void
     {
         $pic = $this->user('pic@indosakti.com');
         $teamUsers = $this->createTeamUsers(2);
@@ -651,18 +687,16 @@ class FjpEventCreationTest extends TestCase
         $event = $this->createSavedTeamGroup($pic, $teamUsers, $fjp, today()->addDays(2)->toDateString());
 
         $this->actingAs($pic)
-            ->get(route('fjp.team-assignment', ['search' => 'SDN PIC Pembagian Tersimpan']))
+            ->get(route('team-schedules.index', ['search' => 'SDN PIC Pembagian Tersimpan']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Fjp/TeamAssignment')
-                ->where('canAssignTeamMembers', true)
-                ->where('canAssignTeam', false)
-                ->where('rows.data.0.team_group_id', $event->team_group_id)
-                ->where('rows.data.0.team_editable', true)
-                ->where('rows.data.0.team_members.0.user_id', $teamUsers[0]->id));
+                ->component('TeamSchedules/Index')
+                ->where('canAssignMembers', true)
+                ->where('canManage', false)
+                ->where('rows.data', []));
     }
 
-    public function test_permitter_can_assign_teams_but_not_team_members_on_the_dedicated_page(): void
+    public function test_permitter_can_manage_standalone_schedules_without_importing_fjp_rows(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
         $fjp = $this->createFjp([
@@ -672,14 +706,13 @@ class FjpEventCreationTest extends TestCase
         ]);
 
         $this->actingAs($permitter)
-            ->get(route('fjp.team-assignment', ['search' => 'SDN Permit Pembagian']))
+            ->get(route('team-schedules.index', ['search' => 'SDN Permit Pembagian']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Fjp/TeamAssignment')
-                ->where('canAssignTeam', true)
-                ->where('canAssignTeamMembers', false)
-                ->where('rows.data.0.id', $fjp->id)
-                ->where('rows.data.0.team_members', []));
+                ->component('TeamSchedules/Index')
+                ->where('canManage', true)
+                ->where('canAssignMembers', false)
+                ->where('rows.data', []));
     }
 
     public function test_permitter_cannot_edit_saved_team_members(): void
@@ -1458,9 +1491,11 @@ class FjpEventCreationTest extends TestCase
     public function test_creating_an_fjp_copies_city_and_province_to_the_provisioned_venue(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->actingAs($permitter)
             ->post(route('fjp.store'), [
+                'brand_id' => $brand->id,
                 'school_name' => 'SDN Wilayah Uji',
                 'npsn' => '20999111',
                 'address' => 'Jl. Wilayah No. 1',

@@ -70,7 +70,7 @@ class KitchenControllerTest extends TestCase
         $this->assertSame(1, KitchenRequest::where('event_id', $event->id)->count());
     }
 
-    public function test_kitchen_role_uses_report_mode_on_index_and_create_pages(): void
+    public function test_kitchen_index_redirects_to_dashboard_while_create_page_remains_available(): void
     {
         $this->seed(RolePermissionSeeder::class);
         $kitchenUser = User::where('email', 'kitchen@indosakti.com')->firstOrFail();
@@ -78,10 +78,7 @@ class KitchenControllerTest extends TestCase
 
         $this->actingAs($kitchenUser)
             ->get(route('kitchen.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Kitchen/Index')
-                ->where('reportMode', true));
+            ->assertRedirect(route('dashboard'));
 
         $this->actingAs($kitchenUser)
             ->get(route('kitchen.create'))
@@ -92,10 +89,7 @@ class KitchenControllerTest extends TestCase
 
         $this->actingAs($admin)
             ->get(route('kitchen.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Kitchen/Index')
-                ->where('reportMode', false));
+            ->assertRedirect(route('dashboard'));
     }
 
     public function test_kitchen_report_stores_cooking_and_washing_photos(): void

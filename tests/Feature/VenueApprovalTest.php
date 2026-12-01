@@ -111,9 +111,10 @@ class VenueApprovalTest extends TestCase
         $this->assertNull($event->fjp_id);
     }
 
-    public function test_pic_can_create_an_approved_non_school_venue(): void
+    public function test_pic_can_create_an_approved_non_school_venue_with_an_event_date(): void
     {
         $pic = $this->user('pic@indosakti.com');
+        $eventDate = '2037-01-15';
 
         $this->actingAs($pic)
             ->post(route('venues.store'), [
@@ -123,8 +124,7 @@ class VenueApprovalTest extends TestCase
                 'province' => 'Jawa Barat',
                 'contact_name' => 'Manajer Toko',
                 'contact_phone' => '08123456789',
-                'latitude' => -6.914744,
-                'longitude' => 107.60981,
+                'event_date' => $eventDate,
             ])
             ->assertRedirect()
             ->assertSessionHasNoErrors();
@@ -136,6 +136,61 @@ class VenueApprovalTest extends TestCase
         $this->assertSame($pic->id, $venue->approved_by);
         $this->assertNotNull($venue->approved_at);
         $this->assertSame('Bandung', $venue->city);
+        $this->assertSame($eventDate, $venue->event_date?->toDateString());
+    }
+
+    public function test_venue_index_includes_venues_scheduled_for_the_selected_event_date(): void
+    {
+        $pic = $this->user('pic@indosakti.com');
+        $eventDate = '2037-01-15';
+        $venue = Venue::create([
+            'name' => 'Venue Dengan Tanggal',
+            'event_date' => $eventDate,
+        ]);
+        Venue::create([
+            'name' => 'Venue Tanggal Lain',
+            'event_date' => '2037-01-16',
+        ]);
+
+        $this->actingAs($pic)
+            ->get(route('venues.index', ['date' => $eventDate]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Venues/Index')
+                ->where('selectedDate', $eventDate)
+                ->has('venues', 1)
+                ->where('venues.0.id', $venue->id));
+    }
+
+    public function test_pic_must_provide_an_event_date_when_creating_a_venue(): void
+    {
+        $pic = $this->user('pic@indosakti.com');
+
+        $this->actingAs($pic)
+            ->from(route('venues.index'))
+            ->post(route('venues.store'), [
+                'name' => 'Venue Tanpa Tanggal',
+            ])
+            ->assertRedirect(route('venues.index'))
+            ->assertSessionHasErrors(['event_date']);
+
+        $this->assertDatabaseMissing('venues', ['name' => 'Venue Tanpa Tanggal']);
+    }
+
+    public function test_pic_cannot_create_a_venue_with_an_invalid_event_date(): void
+    {
+        $pic = $this->user('pic@indosakti.com');
+
+        $this->actingAs($pic)
+            ->from(route('venues.index'))
+            ->post(route('venues.store'), [
+                'name' => 'Venue Tanggal Tidak Valid',
+                'event_date' => '15-01-2037',
+            ])
+            ->assertRedirect(route('venues.index'))
+            ->assertSessionHasErrors(['event_date']);
+
+        $this->assertDatabaseMissing('venues', ['name' => 'Venue Tanggal Tidak Valid']);
     }
 
     public function test_only_roles_with_the_approve_permission_can_approve_a_venue(): void

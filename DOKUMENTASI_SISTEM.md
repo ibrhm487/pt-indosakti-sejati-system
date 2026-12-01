@@ -3,7 +3,7 @@
 **Nama sistem:** Event Operations Management System (Sistem Operasional Event)
 **Perusahaan:** PT Indosakti Sejati
 **Jenis:** Aplikasi internal berbasis web (multi-role)
-**Tanggal dokumen:** 14 November 2026
+**Tanggal pembaruan:** 28 November 2026
 
 Dokumen ini menjelaskan seluruh modul, menu per peran (role), fungsi tiap menu, alur kerja, status, serta fitur lintas sistem yang tersedia di aplikasi.
 
@@ -11,7 +11,7 @@ Dokumen ini menjelaskan seluruh modul, menu per peran (role), fungsi tiap menu, 
 
 ## 1. Ringkasan Sistem
 
-Sistem ini mengelola operasional event secara menyeluruh, mulai dari pembuatan FJP (Formulir Jasa Pelaksanaan), perizinan, pembagian tim, penugasan lapangan, laporan cepat (quick report), absensi, penggajian shift, hingga pengelolaan gudang (stok, permintaan barang, barang masuk/keluar, retur) dan operasional dapur (kitchen untuk event JUG).
+Sistem ini mengelola operasional event secara menyeluruh, mulai dari FJP reguler dan non-reguler, perizinan, pembagian tim, penugasan lapangan, laporan cepat (quick report), laporan dokumen dan aktivitas, laporan event, absensi, penggajian shift, hingga pengelolaan gudang (stok, permintaan barang, barang masuk/keluar, retur) dan operasional dapur (kitchen untuk event JUG). Fitur tambahan meliputi laporan gabungan tim per tanggal, jadwal tim dan kitchen, inventaris peralatan kitchen beserta riwayat perpindahan, serta ringkasan dashboard sesuai peran dan sumber data modul.
 
 Alur operasional utama:
 
@@ -34,7 +34,7 @@ Prinsip utama:
 
 | Komponen | Teknologi |
 |---|---|
-| Backend | Laravel 13, PHP 8.3 |
+| Backend | Laravel 13, PHP 8.4 |
 | Frontend | React 19 + TypeScript, Inertia.js v3 |
 | Styling | Tailwind CSS v4 |
 | Build | Vite 8 |
@@ -77,10 +77,14 @@ Prinsip utama:
 | Event | `events.assign_team` | v | v |  | v |  |  |  |  |
 | Event | `events.close` | v | v |  |  |  |  |  | v |
 | FJP | `fjp.view` | v | v | v | v |  |  |  | v |
-| FJP | `fjp.create` | v | v | v |  |  |  |  |  |
-| FJP | `fjp.update` | v | v | v |  |  |  |  |  |
+| FJP | `fjp.create` | v | v | v | v |  |  |  |  |
+| FJP | `fjp.update` | v | v | v | v |  |  |  |  |
 | FJP | `fjp.status.update` | v | v | v | v |  |  |  |  |
 | FJP | `fjp.delete` | v | v | v |  |  |  |  |  |
+| FJP | `fjp.assign_team_members` | v | v |  | v |  |  |  |  |
+| Jadwal Tim | `team_schedules.view` | v | v | v | v |  |  |  | v |
+| Jadwal Tim | `team_schedules.manage` | v | v | v |  |  |  |  |  |
+| Jadwal Tim | `team_schedules.assign_members` | v | v |  | v |  |  |  |  |
 | Lokasi | `venues.view` | v | v | v | v |  |  |  |  |
 | Lokasi | `venues.approve` | v | v |  | v |  |  |  |  |
 | Perizinan | `permits.view` | v | v |  |  |  |  |  |  |
@@ -103,6 +107,15 @@ Prinsip utama:
 | Laporan | `reports.revision` | v | v |  |  |  |  |  | v |
 | Quick Report | `quick_reports.view` | v | v |  | v | v |  |  | v |
 | Quick Report | `quick_reports.create` | v | v |  |  | v |  |  |  |
+| Laporan Dokumen | `document_reports.view` | v | v |  |  | v |  |  | v |
+| Laporan Dokumen | `document_reports.create` | v | v |  |  | v |  |  |  |
+| Laporan Dokumen | `document_reports.review` | v | v |  |  |  |  |  | v |
+| Laporan Activity | `activity_reports.view` | v | v |  |  | v |  |  | v |
+| Laporan Activity | `activity_reports.create` | v | v |  |  | v |  |  |  |
+| Laporan Activity | `activity_reports.review` | v | v |  |  |  |  |  | v |
+| Laporan Tim | `team_reports.view` | v | v |  | v |  |  |  | v |
+| Laporan Kitchen | `kitchen_reports.view` | v | v |  | v |  |  |  | v |
+| Catatan PIC | `pic_team_notes.manage` | v | v |  | v |  |  |  |  |
 | Absensi | `attendance.view` | v | v |  | v | v |  |  | v |
 | Absensi | `attendance.create` | v | v |  | v | v |  |  |  |
 | Absensi | `attendance.manage` | v | v |  | v |  |  |  |  |
@@ -127,125 +140,110 @@ Nama menu di bawah mengikuti implementasi sidebar (`resources/js/lib/nav.tsx`).
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan operasional sesuai filter brand & periode |
-| Operasional | Event (submenu per brand) | Daftar, kalender, buat/ubah/hapus event, detail event |
-| Operasional | FJP | Daftar & kelola FJP, ubah status, Dapodik, lampiran, pembagian tim |
-| Operasional | Verifikasi | Verifikasi lokasi/venue dan perizinan |
-| Operasional | Perizinan | Daftar, buat, ubah status, dokumen perizinan |
-| Operasional | Target Quartal | Kelola target kuartal per brand |
-| Operasional | Tim | Daftar event & pembagian tim |
-| Operasional | Quick Report | Daftar laporan cepat seluruh tim |
-| Operasional | Absensi | Absensi seluruh personel, koreksi/invalidasi |
-| Operasional | Laporan | Riwayat laporan event (semua status) |
-| Operasional | Rekap Harian | Rekap laporan per hari + ekspor CSV |
-| Operasional | Gudang | Produk, MRV, MRS, OMF, retur, rekap stok, mutasi, MIOS, kartu stok |
-| Operasional | Kitchen | Tugas dapur JUG, laporan washing/cooking/ready |
-| Data & Sistem | Lokasi | Master venue/sekolah |
-| Data & Sistem | Data Master | Brand, tipe event, venue, kategori produk |
-| Data & Sistem | Target Quartal | Target kuartal (jalur admin) |
-| Data & Sistem | Pengguna | Buat/ubah/hapus akun, atur peran |
-| Data & Sistem | Personel | Data personel (nama, kontak, status) |
-| Data & Sistem | Role & Izin | Kelola peran dan pemetaan izin |
-| Data & Sistem | Pengaturan | Info perusahaan, tenggat laporan, ambang stok, tarif shift |
-| Data & Sistem | Audit Log | Riwayat aksi penting sistem |
-| Data & Sistem | Kesehatan Sistem | Status aplikasi/konfigurasi |
-| Data & Sistem | Log Aplikasi | Penampil & unduh log |
+| — | Dashboard | KPI operasional, tren, target, dengan cakupan sesuai izin dan filter |
+| Operasional | Event (submenu per brand) | Daftar, kalender, kelola event dan detail |
+| Operasional | FJP | FJP reguler/non-reguler, status, Dapodik, lampiran dan jadwal tim |
+| Operasional | Verifikasi & Perizinan | Verifikasi venue/perizinan serta pengelolaan izin |
+| Operasional | Tim & Lapangan | Pembagian tim, Quick Report dan absensi |
+| Operasional | Laporan | Laporan event, rekap harian dan ekspor |
+| Operasional | Gudang | Produk dan alur stok; beberapa ringkasan tersedia melalui halaman terkait |
+| Data & Sistem | Master & Administrasi | Lokasi, data master, target, pengguna, personel, role, pengaturan, audit, kesehatan dan log |
 
 ### 4.2 System Administrator
 
-Navigasi dan fungsi sama dengan Developer. Penekanan peran pada administrasi: pengguna, personel, role & izin, master data, pengaturan, audit log, kesehatan sistem, dan log aplikasi. Memiliki akses penuh ke modul operasional.
+Navigasi dan hak akses sistem sama dengan Developer melalui izin wildcard. Penekanan peran berada pada administrasi: pengguna, personel, role & izin, master data, pengaturan, audit log, kesehatan sistem, dan log aplikasi.
 
 ### 4.3 Permitter
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan event dan target |
-| Permitter | FJP | Membuat, mengubah, menghapus FJP, serta mengubah status FJP |
-| Permitter | Lokasi | Melihat daftar venue/sekolah |
-| Permitter | Target Quartal | Melihat/mengatur target kuartal per brand |
-| Permitter | Permintaan Sampling | Membuat permintaan stok (MRV) untuk sampling event |
+| — | Dashboard | Ringkasan sesuai role dan filter |
+| Permitter | FJP | Data FJP reguler dan FJP non-reguler |
+| Permitter | Target Quartal | Mengelola target kuartal |
+| Permitter | Permintaan Sampling | Membuat permintaan stok (MRV) |
 
 Fitur utama permitter pada FJP:
-- Membuat FJP baru (event, brand, tipe event, venue, tanggal, target sampling, jumlah siswa, dsb).
-- Mengubah data FJP dan catatan/lokasi secara inline.
-- Mengubah status FJP: Plan, Confirm, Cancel, Reschedule.
+- Membuat dan mengubah FJP reguler maupun non-reguler serta mengubah statusnya sesuai izin.
+- Mengelola data sekolah/lokasi, tanggal, target, jumlah siswa, catatan, koordinat, dan lampiran.
+- Status FJP: Plan, Confirm, Cancel, Reschedule, Done.
 - Mengunggah lampiran FJP.
 - Sinkronisasi data sekolah dari Dapodik (cari nama sekolah / NPSN).
-- Melihat pratinjau/ringkasan jadwal tim yang tersimpan (penyimpanan jadwal tim memerlukan izin `events.assign_team` yang dimiliki PIC/admin).
+- Mengelola jadwal/pembagian tim melalui fasilitas yang diberikan izin `team_schedules.manage`.
 
 ### 4.4 PIC
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan event tanggung jawab PIC |
-| Ruang Kerja PIC | FJP | Melihat FJP, mengubah status FJP |
-| Ruang Kerja PIC | Lokasi | Melihat & memverifikasi venue/sekolah |
-| Ruang Kerja PIC | Verifikasi | Antrian verifikasi venue/perizinan |
-| Ruang Kerja PIC | Pembagian Tim | Daftar event, lihat detail, atur tim & jadwal |
+| — | Dashboard | Ringkasan FJP, status penugasan tim, laporan dan tren |
+| Ruang Kerja PIC | Laporan Tim | Quick Report, laporan dokumen/activity dan lampirannya per tanggal |
+| Ruang Kerja PIC | Laporan Kitchen | Laporan kitchen serta foto berdasarkan jenis/tanggal |
+| Ruang Kerja PIC | FJP | FJP reguler dan FJP non-reguler |
+| Ruang Kerja PIC | Catatan PIC | Catatan jadwal/penugasan |
 | Ruang Kerja PIC | Form Permintaan | Membuat permintaan stok (MRV) |
-| Ruang Kerja PIC | Shift & Gaji | Rekap penggajian shift personel |
-| Gudang & Dapur | Rekap Stok | Ringkasan stok gudang |
-| Gudang & Dapur | Kitchen | Memantau tugas dapur JUG |
 
-Catatan: PIC **tidak** memiliki menu Quick Report. Laporan quick report tim dilihat melalui **Pembagian Tim → Lihat Detail** pada tab Quick Report di halaman detail event.
+PIC dapat melihat Quick Report tim melalui detail terkait maupun menu **Laporan Tim**. Hak akses menu dan data tetap mengikuti izin.
 
 ### 4.5 Tim (Team)
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan tugas & jadwal pribadi |
-| Jadwal Tim | Jadwal Saya | Daftar event/jadwal yang ditugaskan |
-| Laporan & Absensi | Quick Report | Membuat laporan cepat harian |
-| Laporan & Absensi | Riwayat Laporan Saya | Riwayat quick report yang dibuat |
-| Laporan & Absensi | Absensi Saya | Absensi (check-in/check-out) |
+| Laporan | Quick Report | Membuat dan melihat laporan cepat |
+| Laporan | Laporan Dokumen | Membuat dokumentasi venue dan mengelola foto |
+| Laporan | Laporan Activity | Mengirim laporan aktivitas dan mengelola foto |
+| Operasional | Dashboard / jadwal | Ringkasan FJP yang ditugaskan kepada akun tim |
+| Operasional | Absensi | Check-in/check-out dan bukti absensi sesuai izin |
 
 Fitur tim:
 - Melihat detail jadwal dan event yang ditugaskan.
 - Membuat quick report: tanggal/jam aktivitas, target & realisasi sampling/penjualan, paket booth/toko, catatan pembelajaran, unggah foto/video.
+- Membuat laporan dokumen dan aktivitas, mengunggah serta mengganti/menghapus foto laporan sendiri sesuai izin.
 - Absensi: unggah bukti foto pra-keberangkatan, check-in, check-out.
-- Melihat detail riwayat laporan.
+- Akun Tim 1–Tim 10 hanya melihat kelompok FJP yang cocok dengan identitas timnya pada dashboard; kelompok tim lain tidak ditampilkan.
 
 ### 4.6 Warehouse (Gudang)
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan stok, MRV, kitchen |
+| — | Dashboard | Ringkasan SKU, stok menipis/habis, dan permintaan MRV |
 | Gudang / Warehouse | Produk | CRUD produk, SKU, kategori, satuan, stok minimum, konversi JUG |
+| Gudang / Warehouse | Venue Akan Berjalan | Persiapan venue untuk FJP yang akan dilaksanakan |
 | Gudang / Warehouse | Permintaan Masuk / MRV | Daftar & pembuatan permintaan stok, approval, issue |
 | Gudang / Warehouse | Barang Masuk / MRS | Penerimaan barang (slip), nomor, foto |
 | Gudang / Warehouse | Barang Keluar / OMF | Pengeluaran barang, nomor, detail |
 | Gudang / Warehouse | MIOS | Monitoring stok/inventori |
 
-Halaman tambahan yang dapat diakses (di luar sidebar): Rekap Stok (`warehouse.inventory.index`), Mutasi Stok (`warehouse.inventory.movements`), Kartu Stok per produk (`warehouse.inventory.stock-card`), Retur/Pengembalian (`warehouse.returns.*`), dan penyesuaian stok (`warehouse.inventory.adjust`).
+Halaman tambahan yang dapat diakses (di luar sidebar): Rekap Stok, Mutasi Stok, Kartu Stok per produk, Retur/Pengembalian, dan penyesuaian stok. Ringkasan stok pada dashboard menggunakan perhitungan status yang sama dengan halaman Rekap Stok.
 
 ### 4.7 Kitchen
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan tugas kitchen |
-| Dapur | Dapur & Higienitas | Daftar tugas kitchen, status, laporan washing/cooking/ready |
+| — | Dashboard | Status tugas kitchen dan pesan penyemangat harian |
+| Dapur | Jadwal | Jadwal kitchen per tanggal dan akses cepat jadwal esok |
+| Dapur | Dokumentasi | Laporan Cuci Peralatan dan Laporan Masak |
+| Dapur | Peralatan | Stok, kondisi, lokasi, dan riwayat mutasi peralatan |
 
 Fitur kitchen:
 - Membuat tugas kitchen untuk event yang membutuhkan JUG.
 - Mengubah status tugas: pending, confirmed, preparing, ready, dispatched, cancelled.
-- Menambahkan laporan washing, cooking, dan ready beserta foto/media.
-- Mengunduh foto laporan dan menghapus media.
+- Menambahkan dokumentasi cuci peralatan dan laporan masak, termasuk mengganti atau menghapus foto yang salah unggah.
+- Melihat laporan masak dan cuci secara terpisah; foto dapat diunduh satu per satu atau sebagai arsip per tanggal/kategori.
+- Mencatat jumlah, kondisi, dan lokasi peralatan serta melihat stok awal/akhir dan riwayat perpindahan/perubahan.
 
 ### 4.8 Admin Event
 
 | Grup | Menu | Fungsi |
 |---|---|---|
-| — | Dashboard | Ringkasan event & laporan |
-| Admin Event | FJP | Melihat FJP |
-| Admin Event | Event (submenu per brand) | Melihat event, menutup event |
-| Admin Event | Rekap Harian | Rekap laporan per hari |
-| Admin Event | Laporan per Event | Laporan dikelompokkan per event |
-| Admin Event | Riwayat Laporan | Riwayat seluruh laporan |
-| Admin Event | Tim | Melihat pembagian tim |
-| Admin Event | Absensi | Melihat absensi |
-| Admin Event | Shift & Gaji | Rekap penggajian |
+| — | Dashboard | KPI dan tren dari FJP, laporan dan event sesuai akses |
+| Admin Event | Laporan Tim | Memantau dan mengunduh Quick Report, laporan dokumen dan activity |
+| Admin Event | Laporan Kitchen | Melihat dan mengunduh laporan/foto kitchen |
+| Admin Event | FJP | Melihat data FJP reguler dan non-reguler |
+| Admin Event | Laporan Dokumen / Activity | Meninjau laporan dan lampiran dari Tim |
+| Admin Event | Event (submenu per brand) | Melihat event dan menutup event |
+| Admin Event | Rekap Harian / Laporan per Event / Riwayat Laporan | Memeriksa laporan event berdasarkan tanggal, event, atau riwayat |
+| Admin Event | Tim / Absensi | Melihat pembagian tim dan absensi |
 
-Tugas utama: verifikasi laporan (verify), meminta revisi (revision), memantau kelengkapan laporan, dan menutup event (`events.close`).
+Tugas utama: meninjau kelengkapan laporan, memberikan verifikasi/revisi untuk laporan yang mendukung alur tersebut, mengunduh laporan terkait, dan menutup event (`events.close`).
 
 ---
 
@@ -263,17 +261,18 @@ Tugas utama: verifikasi laporan (verify), meminta revisi (revision), memantau ke
 ### 5.2 Dashboard
 
 - Filter brand dan rentang tanggal.
-- Kartu statistik menyesuaikan peran:
-  - Event: total, aktif, mendatang, selesai.
-  - Laporan: menunggu verifikasi, perlu revisi.
-  - Gudang: total SKU, stok menipis, permintaan stok.
-  - Kitchen: menunggu, disiapkan, siap, dikirim.
-  - Perizinan: menunggu, disetujui.
-  - FJP: draft.
-  - MRV: menunggu.
-- Grafik tren bulanan (total event vs event selesai).
-- Ringkasan target kuartal per brand (cups & shift) beserta persentase capaian.
-- Daftar event mendatang dikelompokkan per brand.
+- Kartu statistik mengikuti sumber data dan izin peran:
+  - Pengguna dengan izin `fjp.view` memperoleh total, Confirm, mendatang, selesai, dan Plan dari FJP reguler maupun non-reguler; indikator tim reguler belum lengkap hanya menghitung FJP reguler.
+  - Peran tanpa izin FJP memperoleh ringkasan event sesuai cakupan aksesnya.
+  - Laporan menunggu/revisi hanya ditampilkan untuk peran dengan izin `reports.view`.
+  - Gudang memperoleh total SKU, stok menipis/habis, dan MRV menunggu. Perhitungan stok mengikuti status di Rekap Stok.
+  - Kitchen memperoleh jumlah tugas per status, termasuk pending, confirmed, preparing, ready, dan dispatched.
+  - Perizinan hanya ditampilkan untuk peran dengan izin `permits.view`.
+- Tren bulanan menampilkan FJP atau event sesuai izin dan cakupan filter, serta mengecualikan data yang dibatalkan.
+- Ringkasan target kuartal per brand (cups & shift) beserta persentase capaian ditampilkan pada dashboard operasional.
+- Dashboard Kitchen menampilkan pesan penyemangat harian yang berubah otomatis setiap hari.
+- Akun tim menampilkan grup FJP reguler Confirm yang ditugaskan kepada identitas tim tersebut; data tim lain tidak ditampilkan.
+- Tidak ada lagi daftar Event Mendatang yang terpisah di dashboard; pemantauan memakai KPI dan menu masing-masing modul.
 
 ### 5.3 Brand & Brand Hub
 
@@ -303,18 +302,20 @@ Tugas utama: verifikasi laporan (verify), meminta revisi (revision), memantau ke
 
 ### 5.5 FJP (Formulir Jasa Pelaksanaan)
 
+- FJP terdiri dari dua jenis yang tersedia di menu terpisah: **FJP Reguler** dan **FJP Non Reguler**.
 - Daftar FJP dengan pencarian, filter periode, brand, dan status.
-- Form FJP mencakup: event, brand, tipe event, venue, tanggal & waktu, target sampling, jumlah siswa, alamat/maps, catatan, lampiran.
+- Form reguler mencakup data sekolah/venue; FJP non-reguler mencakup nama venue kegiatan, alamat, wilayah, lokasi peta, tanggal, dan kebutuhan operasional.
+- Data FJP juga mencakup brand, tanggal & waktu, target sampling, jumlah siswa, alamat/maps, catatan, dan lampiran sesuai jenisnya.
 - Status FJP: **Plan, Confirm, Cancel, Reschedule, Done**.
-- `Done` diisi otomatis ketika quick report dan absensi telah lengkap.
-- Perubahan status FJP (khususnya **Confirm**) memicu alur penugasan tim.
+- Quick Report school-sampling yang dikirim akan menandai event terkait dan FJP-nya sebagai `Done`.
+- FJP **Confirm** digunakan sebagai dasar penjadwalan tim dan persiapan operasional.
 - Edit inline untuk catatan, alamat, dan tautan peta.
 - Sinkronisasi Dapodik: pencarian sekolah berdasarkan nama/NPSN dan penarikan jumlah siswa.
 - Perbandingan jumlah siswa (input vs Dapodik).
 - Unggah lampiran FJP.
 - Generator jadwal tim (tersedia bagi PIC/admin dengan izin penugasan):
-  - Pratinjau jadwal tim dari FJP berstatus Confirm.
-  - Simpan pembagian tim per tanggal.
+  - Pratinjau jadwal dari FJP reguler berstatus Confirm.
+  - Simpan pembagian tim dan anggota tim per tanggal.
   - Buat gambar jadwal (PNG) dan bagikan/unduh.
 - Target kuartal pada konteks FJP.
 
@@ -347,12 +348,11 @@ Tugas utama: verifikasi laporan (verify), meminta revisi (revision), memantau ke
 
 ### 5.10 Tim & Pembagian Tim
 
-- Halaman `team.index` bersifat role-aware:
-  - **PIC**: "Pembagian Tim" — daftar event yang menjadi tanggung jawabnya, tombol **Lihat Detail**.
-  - **Tim**: "Jadwal Saya" — daftar jadwal yang ditugaskan.
-  - **Admin/Developer**: daftar seluruh event dan tim.
-- Detail event (dari tombol Lihat Detail) menampilkan tab Tim & Absensi, Quick Report, Laporan PIC, dsb.
-- Penambahan/penghapusan anggota tim, pengaturan jadwal (tanggal, jam, peran), serta ketua tim.
+- **Jadwal Tim** adalah daftar jadwal mandiri yang tidak terhubung langsung ke FJP; jadwal memuat event/venue, tanggal, jam, ketua/anggota, peran, dan catatan.
+- Secara terpisah, PIC dapat mengelompokkan FJP reguler berstatus Confirm untuk tanggal dan brand tertentu serta menetapkan tim/anggota.
+- Hak pengelolaan anggota dan catatan mengikuti izin jadwal masing-masing; Admin Event dapat melihat jadwal.
+- Dashboard akun Tim 1–Tim 10 membatasi daftar grup FJP Confirm pada identitas tim yang sesuai.
+- Detail event menampilkan tab Tim & Absensi, Quick Report, Laporan PIC, dan data operasional terkait.
 - Aturan: ketua tim tidak boleh sama dengan SPG.
 
 ### 5.11 Quick Report
@@ -361,7 +361,7 @@ Tugas utama: verifikasi laporan (verify), meminta revisi (revision), memantau ke
 - Data: tanggal & jam aktivitas, target dan realisasi sampling, target dan realisasi penjualan, paket booth/toko, pembelajaran/catatan, foto dan video.
 - Daftar tugas/laporan, riwayat pribadi, dan halaman detail.
 - Media dapat diunduh.
-- Quick report yang lengkap bersama absensi berkontribusi pada status FJP menjadi **Done**.
+- Quick Report school-sampling yang dikirim akan menandai event terkait dan FJP-nya sebagai **Done**.
 - **Catatan implementasi:** menu Quick Report di sidebar hanya untuk peran Tim. PIC melihat quick report melalui detail event (Pembagian Tim → Lihat Detail → tab Quick Report).
 
 ### 5.12 Laporan Event (Report)
@@ -416,17 +416,22 @@ Submodul:
    - **Kartu Stok**: riwayat per produk (masuk/keluar/saldo).
    - **Penyesuaian Stok**: koreksi stok manual (dengan izin kelola).
    - **MIOS**: monitoring inventori operasional.
+   - Dashboard menampilkan total SKU, stok menipis, stok habis, dan MRV menunggu. Stok tersedia dihitung dari stok di tangan dikurangi stok yang direservasi.
 
 ### 5.15 Kitchen (Dapur & Higienitas)
 
 - Tugas kitchen untuk event yang membutuhkan JUG.
 - Status: **not_required, pending, confirmed, preparing, ready, dispatched, cancelled**.
+- Dashboard Kitchen menampilkan jumlah tugas Menunggu, Dikonfirmasi, Disiapkan, Siap, dan Dikirim serta pesan penyemangat harian.
+- **Jadwal** menampilkan FJP Confirm untuk tanggal yang dipilih; tanggal awalnya besok dan tersedia tombol menuju jadwal esok.
 - Laporan bertahap:
   - **Washing** (pencucian) + foto.
   - **Cooking** (pemasakan) + foto.
   - **Ready** (siap) + foto.
-- Media tambahan dapat diunggah/dihapus dan diunduh.
-- Dapat dipantau oleh PIC, Tim, dan Admin melalui detail event.
+- Dokumentasi **Laporan Cuci Peralatan** dan **Laporan Masak** dikelola terpisah dari laporan tahap JUG; foto dapat diganti atau dihapus.
+- Menu Laporan Kitchen bagi PIC/Admin Event memisahkan foto cuci peralatan dan masak, menyediakan filter tanggal, unduhan satu foto atau ZIP per tanggal/kategori.
+- **Peralatan** mencatat jumlah, kondisi dan lokasi; perubahan stok/kondisi/lokasi dicatat dalam riwayat mutasi dengan stok awal dan akhir.
+- Tugas JUG dan laporan tahapannya juga dapat dilihat dari detail event sesuai izin.
 
 ### 5.16 Administrasi Sistem
 
@@ -450,6 +455,15 @@ Submodul:
 - Hapus dokumen (sesuai izin).
 - Unduh lampiran FJP, dokumen perizinan, foto absensi, foto MRV/MRS/retur, media kitchen, dan media quick report.
 - Tersedia tab "Foto & Dokumen" pada detail event.
+
+### 5.18 Laporan Tim, Dokumen, dan Activity
+
+- Menu **Laporan Tim** ditujukan untuk PIC dan Admin Event; ringkasan menggabungkan Quick Report, Laporan Dokumen, dan Laporan Activity berdasarkan tanggal.
+- Detail laporan mencantumkan tanggal/jam unggah, jenis laporan, venue/kegiatan, anggota tim, nama akun dan email akun pengunggah, rincian, serta nama berkas.
+- Data dapat difilter per tanggal, diunduh sebagai CSV, dan lampiran dapat diunduh satu per satu atau sebagai ZIP berdasarkan tanggal.
+- **Laporan Dokumen** dan **Laporan Activity** dibuat oleh akun Tim, memuat venue, anggota dan peran anggota, foto, serta video opsional.
+- Tim mengelola laporan sendiri. PIC dan Admin Event yang memiliki izin review dapat melihat laporan sesuai cakupan izinnya.
+- Berkas laporan disimpan privat; pratinjau, penggantian, penghapusan, dan pengunduhan dilindungi izin.
 
 ---
 
@@ -477,10 +491,12 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 | Status | Arti |
 |---|---|
 | `plan` | Direncanakan |
-| `confirm` | Dikonfirmasi (memicu penugasan tim) |
+| `confirm` | Dikonfirmasi (event masuk tahap penugasan tim) |
 | `cancel` | Dibatalkan |
 | `reschedule` | Dijadwalkan ulang |
-| `done` | Selesai (otomatis setelah quick report + absensi lengkap) |
+| `done` | Selesai (untuk school-sampling, otomatis setelah Quick Report dikirim) |
+
+Status lama `draft`, `submitted`, dan `pending` dibaca sebagai `plan`; `approved` dibaca sebagai `confirm`. Status FJP berlaku untuk data reguler maupun non-reguler.
 
 ### 6.3 Status Perizinan
 
@@ -514,6 +530,9 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 - **RBAC di server.** Setiap route dilindungi middleware `permission:<slug>`; UI hanya menyembunyikan menu, keputusan akhir tetap di server.
 - **Multi-role & peran aktif.** Navigasi per peran; data dibatasi sesuai peran aktif (mis. PIC hanya event miliknya).
 - **Konteks brand.** Filter brand global tersimpan pada sesi; dashboard, event, dan target mengikuti brand aktif.
+- **Dashboard terintegrasi.** KPI dan grafik menggunakan data sumber yang sesuai dengan izin (FJP atau Event); ringkasan stok mengacu pada aturan status inventaris.
+- **Cakupan tim.** Dashboard akun Tim N hanya menampilkan penugasan FJP reguler yang cocok dengan label timnya.
+- **Laporan lintas tipe.** PIC/Admin Event dapat menggabungkan Quick Report, laporan dokumen dan activity per tanggal, sedangkan laporan Kitchen memiliki kategori cuci dan masak terpisah.
 - **Audit trail.** Pencatatan aksi create/update/delete/status penting (aktor, modul, entitas, nilai lama/baru).
 - **Penyimpanan privat.** Semua berkas sensitif diakses melalui route ber-otorisasi (preview/download), bukan URL publik.
 - **Validasi server-side.** Semua input divalidasi; aturan bisnis (mis. ketua tim ≠ SPG, transisi status) ditegakkan di backend.
@@ -528,19 +547,20 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 
 ## 8. Alur Bisnis End-to-End
 
-1. **Permitter** membuat FJP (data event, venue, target, jumlah siswa, lampiran) dan mengubah status menjadi **Confirm**.
-2. Setelah **Confirm**, **PIC**:
+1. **Permitter** atau peran berizin membuat FJP reguler/non-reguler (data venue, brand, tanggal, target, jumlah siswa, lampiran) dan memperbarui statusnya.
+2. Setelah FJP **Confirm**, **PIC**:
    - Memverifikasi venue/perizinan,
-   - Menyusun **pembagian tim** (ketua, SPG, jadwal),
+   - Menyusun **pembagian tim** (anggota, peran, jadwal dan catatan),
    - Membuat **permintaan stok (MRV)**, jika diperlukan.
 3. **Gudang** memproses MRV (approve → issue), mencatat barang masuk (MRS), barang keluar (OMF), retur, dan memperbarui stok.
 4. **Kitchen** menangani event JUG: status tugas dan laporan washing/cooking/ready.
 5. **Tim** di lapangan:
    - Melakukan absensi (bukti pra-keberangkatan, check-in, check-out),
-   - Mengisi **Quick Report** harian.
-6. **PIC** memantau melalui detail event dan membuat **laporan event** (submit).
-7. **Admin Event** memverifikasi laporan (atau meminta revisi) dan **menutup event** setelah lengkap.
-8. FJP otomatis menjadi **Done** ketika quick report dan absensi lengkap. **Shift & Gaji** dapat direkap untuk penggajian.
+   - Mengisi **Quick Report**,
+   - Mengirim **Laporan Dokumen** dan **Laporan Activity** bila diperlukan.
+6. **PIC** memantau laporan melalui detail event dan menu **Laporan Tim**, serta membuat **laporan event**.
+7. **Admin Event** meninjau/memverifikasi laporan (atau meminta revisi sesuai alurnya) dan **menutup event** setelah lengkap.
+8. Pada kegiatan school-sampling, Quick Report yang dikirim menandai event dan FJP terkait sebagai **Done**. **Shift & Gaji** dapat direkap untuk penggajian.
 
 ---
 
@@ -554,13 +574,17 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 | Target | `/quarterly-targets`, `/admin/quarterly-targets`, `/fjp/target-quartal` | Target kuartal |
 | Venue | `/venues`, `/verifications` | Lokasi & verifikasi |
 | Event | `/events` | CRUD, status, tim, tutup event |
-| FJP | `/fjp` | CRUD, status, Dapodik, lampiran, jadwal tim |
+| FJP | `/fjp`, `/fjp-non-reguler` | FJP reguler/non-reguler, status, Dapodik, lampiran |
+| Jadwal Tim | `/team-schedules`, `/fjp/team-schedule` | Jadwal mandiri serta pembagian anggota pada FJP Confirm |
+| Catatan PIC | `/pic-team-notes` | Catatan tim PIC |
 | Dapodik | `/dapodik/search`, `/dapodik/{npsn}` | Pencarian sekolah |
 | Perizinan | `/permits` | CRUD, transisi, dokumen |
 | Gudang | `/warehouse/*` | Produk, MRV, MRS, OMF, retur, inventori, MIOS, kartu stok |
-| Kitchen | `/kitchen`, `/kitchen-reports/*` | Tugas & laporan kitchen |
-| Laporan | `/reports` | CRUD, submit, verify, revisi, rekap harian, ekspor |
+| Kitchen | `/kitchen`, `/kitchen/schedule`, `/kitchen/documentation/*`, `/kitchen/equipment`, `/kitchen-reports/*` | Tugas, jadwal, dokumentasi, peralatan, laporan |
+| Laporan Event | `/reports` | CRUD, submit, verify, revisi, rekap harian, ekspor |
 | Quick Report | `/quick-reports` | Index, riwayat, create, detail, media |
+| Laporan Dokumen / Activity | `/document-reports`, `/activity-reports` | Laporan anggota Tim dan media |
+| Laporan Tim | `/team-reports` | Rekap per tanggal, CSV dan unduhan lampiran |
 | Absensi | `/attendance` | Absensi, bukti, check-in/out, koreksi, payroll |
 | Tim | `/team` | Jadwal/pembagian tim |
 | Dokumen | `/documents/*` | Unggah, preview, unduh, hapus |
@@ -572,9 +596,11 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 ## 10. Catatan Implementasi Penting
 
 - **Quick Report untuk PIC dihapus dari navigasi.** Laporan tim diakses PIC melalui **Pembagian Tim → Lihat Detail** (tab Quick Report pada detail event).
-- Halaman **Pembagian Tim** dan **Jadwal Saya** menggunakan komponen yang sama (`team.index`) dengan tampilan berbeda menurut peran.
+- Menu dashboard per role tidak selalu sama: pengguna dengan `fjp.view` memperoleh KPI/tren FJP; dashboard Kitchen menampilkan status tugas dan pesan harian; dashboard tim membatasi jadwal sesuai akun Tim N.
+- Menu **Laporan Tim** menyatukan Quick Report, Laporan Dokumen dan Laporan Activity serta menampilkan nama anggota dan akun pengunggah.
+- Jadwal FJP, jadwal Kitchen, dokumentasi Kitchen, inventaris peralatan, dan Laporan Kitchen adalah fungsi berbeda; jadwal Kitchen memfilter tanggal pada FJP berstatus Confirm.
 - Beberapa halaman gudang (rekap stok, mutasi, kartu stok, retur, penyesuaian) tidak selalu tampil di sidebar peran gudang, tetapi tetap dapat diakses melalui alur/detail terkait dan dilindungi izin.
-- Status **FJP Done** bukan aksi manual: dihasilkan dari kelengkapan quick report dan absensi.
+- Untuk kegiatan school-sampling, pengiriman Quick Report otomatis menandai event dan FJP terkait sebagai Done.
 - Registrasi mandiri tidak tersedia; seluruh akun dibuat administrator dan login melalui pemilihan peran aktif.
 
 ---
@@ -591,8 +617,15 @@ Transisi dibatasi sesuai definisi `EventStatus::allowedTransitions`.
 | Pemetaan izin per peran | `app/Support/RoleDefinitions.php` |
 | Route web & auth | `routes/web.php`, `routes/auth.php` |
 | Controller fitur | `app/Http/Controllers/*`, `app/Http/Controllers/Admin/*`, `app/Http/Controllers/Warehouse/*` |
+| Dashboard backend | `app/Http/Controllers/DashboardController.php` |
+| FJP reguler/non-reguler | `app/Http/Controllers/FjpController.php`, `app/Http/Controllers/NonRegularFjpController.php` |
+| Laporan Tim, Dokumen, Activity | `app/Http/Controllers/TeamReportsController.php`, `app/Http/Controllers/DocumentReportController.php`, `app/Http/Controllers/ActivityReportController.php` |
+| Jadwal Tim | `app/Http/Controllers/TeamScheduleController.php`, `app/Http/Controllers/PicTeamNoteController.php` |
+| Jadwal, dokumentasi & inventaris Kitchen | `app/Http/Controllers/KitchenScheduleController.php`, `app/Http/Controllers/KitchenDocumentationController.php`, `app/Http/Controllers/KitchenEquipmentController.php`, `app/Http/Controllers/KitchenReportsController.php` |
 | Status & enum | `app/Enums/*` |
 | Model | `app/Models/*` |
 | Dashboard | `resources/js/Pages/Dashboard.tsx` |
+| Halaman laporan Tim | `resources/js/Pages/TeamReports/Index.tsx`, `resources/js/Pages/DocumentReports/Index.tsx`, `resources/js/Pages/ActivityReports/Index.tsx` |
+| Halaman Kitchen | `resources/js/Pages/Kitchen/Schedule.tsx`, `resources/js/Pages/Kitchen/Documentation.tsx`, `resources/js/Pages/Kitchen/Equipment.tsx`, `resources/js/Pages/Kitchen/Reports.tsx` |
 | Detail event (tab) | `resources/js/Pages/Events/Show.tsx` |
 | Pembagian tim | `resources/js/Pages/Team/Index.tsx` |

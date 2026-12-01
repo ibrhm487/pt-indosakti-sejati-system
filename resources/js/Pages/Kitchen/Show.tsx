@@ -139,8 +139,8 @@ export default function KitchenShow({
                 title={can.report_mode ? 'Laporan Kitchen' : 'Detail Tugas Kitchen'}
                 subtitle={kitchen.event ?? '-'}
             >
-                <Link href={route('kitchen.index')}>
-                    <Button variant="outline">Kembali</Button>
+                <Link href={route('dashboard')}>
+                    <Button variant="outline">Kembali ke Dashboard</Button>
                 </Link>
                 {can.manage && !can.report_mode && !completed && (
                     <Button variant="outline" onClick={openStatus}>

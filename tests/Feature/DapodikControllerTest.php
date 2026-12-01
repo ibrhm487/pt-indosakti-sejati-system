@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Brand;
 use App\Models\Fjp;
 use App\Models\User;
 use App\Models\Venue;
@@ -176,8 +177,15 @@ class DapodikControllerTest extends TestCase
     {
         $this->seed(RolePermissionSeeder::class);
         $permitter = User::where('email', 'permitter@indosakti.com')->firstOrFail();
+        $brand = Brand::create([
+            'name' => 'Manual Data Brand',
+            'slug' => 'manual-data-brand',
+            'quarterly_target_cups' => 1000,
+            'is_active' => true,
+        ]);
 
         $this->actingAs($permitter)->post(route('fjp.store'), [
+            'brand_id' => $brand->id,
             'event_name' => 'Manual school data',
             'school_name' => 'SD Contoh',
             'jumlah_siswa_dapodik' => 125,
@@ -194,8 +202,15 @@ class DapodikControllerTest extends TestCase
         $this->seed(RolePermissionSeeder::class);
         $this->travelTo('2026-10-14 10:00:00');
         $permitter = User::where('email', 'permitter@indosakti.com')->firstOrFail();
+        $brand = Brand::create([
+            'name' => 'Portal Data Brand',
+            'slug' => 'portal-data-brand',
+            'quarterly_target_cups' => 1000,
+            'is_active' => true,
+        ]);
 
         $this->actingAs($permitter)->post(route('fjp.store'), [
+            'brand_id' => $brand->id,
             'event_name' => 'Portal school data',
             'school_name' => 'SD Contoh',
             'npsn' => '12345678',

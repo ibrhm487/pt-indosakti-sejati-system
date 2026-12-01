@@ -18,7 +18,7 @@ type InventoryRow = {
     on_hand: number;
     reserved: number;
     available: number;
-    minimum_stock: number;
+    minimum_stock: number | null;
     status: string;
     lots: { lot_code: string; quantity: number; expired_date: string | null }[];
 };

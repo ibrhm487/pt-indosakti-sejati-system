@@ -3,6 +3,7 @@ import { Badge, Button, Card } from '@/Components/ui';
 import AppLayout from '@/Layouts/AppLayout';
 import { formatDate, formatDateTime } from '@/lib/utils';
 import { Head, Link } from '@inertiajs/react';
+import { Plus } from 'lucide-react';
 
 type QuickReportSummary = {
     id: number;
@@ -15,6 +16,7 @@ type QuickReportSummary = {
     city: string | null;
     photos: { id: number | null; url: string }[];
     videos: { id: number; url: string; mime: string | null }[];
+    team_members: { name: string; position: string | null }[];
 };
 
 type Paginator = {
@@ -32,7 +34,14 @@ export default function QuickReportsHistory({ reports }: { reports: Paginator })
             <PageHeader
                 title="Riwayat Laporan Saya"
                 subtitle="Semua laporan yang sudah dikirim beserta dokumentasi tersimpan di sini."
-            />
+            >
+                <Link href={route('quick-reports.create')}>
+                    <Button>
+                        <Plus className="h-4 w-4" />
+                        Buat Quick Report
+                    </Button>
+                </Link>
+            </PageHeader>
 
             {reports.data.length === 0 ? (
                 <Card>
@@ -88,6 +97,13 @@ export default function QuickReportsHistory({ reports }: { reports: Paginator })
                                     <p className="text-sm text-muted">
                                         Tanggal event: {formatDate(report.event_date)}
                                     </p>
+                                    {report.team_members.length > 0 && (
+                                        <p className="text-xs text-muted">
+                                            Anggota tim: {report.team_members.map((member) =>
+                                                member.position ? `${member.name} (${member.position})` : member.name,
+                                            ).join(', ')}
+                                        </p>
+                                    )}
                                     <Link href={route('quick-reports.show', report.id)}>
                                         <Button size="sm" variant="outline">
                                             Lihat detail laporan

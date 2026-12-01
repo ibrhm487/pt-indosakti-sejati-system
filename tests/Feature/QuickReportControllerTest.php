@@ -21,6 +21,93 @@ class QuickReportControllerTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_team_can_submit_a_manual_quick_report(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        $team = User::query()->where('email', 'team@indosakti.com')->firstOrFail();
+
+        $this->actingAs($team)
+            ->post(route('quick-reports.store'), [
+                'entry_mode' => 'manual',
+                'manual_event_name' => 'Aktivasi akhir pekan',
+                'manual_variant' => 'general',
+                'manual_venue' => 'Pasar Contoh',
+                'manual_city' => 'Jakarta Selatan',
+                'activity_date' => '2026-11-23',
+                'activity_start_time' => '08:15',
+                'activity_end_time' => '12:45',
+                'sampling_target' => 80,
+                'sampling_actual' => 75,
+                'team_members' => [
+                    ['name' => 'Anggota Satu', 'position' => 'TL'],
+                    ['name' => 'Anggota Dua', 'position' => 'SPG'],
+                ],
+            ])
+            ->assertRedirect(route('quick-reports.history'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('quick_reports', [
+            'user_id' => $team->id,
+            'title' => 'Aktivasi akhir pekan',
+            'manual_venue' => 'Pasar Contoh',
+        ]);
+        $report = QuickReport::query()->where('user_id', $team->id)->firstOrFail();
+        $this->assertSame('2026-11-23', $report->manual_activity_date->toDateString());
+        $this->assertSame('08:15', substr((string) $report->activity_start_time, 0, 5));
+        $this->assertSame('12:45', substr((string) $report->activity_end_time, 0, 5));
+        $this->assertSame([
+            ['name' => 'Anggota Satu', 'position' => 'TL'],
+            ['name' => 'Anggota Dua', 'position' => 'SPG'],
+        ], $report->team_members);
+
+        $this->actingAs($team)
+            ->get(route('quick-reports.history'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('QuickReports/History')
+                ->where('reports.data.0.id', $report->id)
+                ->where('reports.data.0.team_members.0.name', 'Anggota Satu')
+                ->where('reports.data.0.team_members.0.position', 'TL'));
+
+        $this->actingAs($team)
+            ->get(route('quick-reports.show', $report))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('QuickReports/Show')
+                ->where('report.id', $report->id)
+                ->where('report.team_members.0.name', 'Anggota Satu')
+                ->where('report.team_members.0.position', 'TL')
+                ->where('report.team_members.1.name', 'Anggota Dua')
+                ->where('report.team_members.1.position', 'SPG')
+                ->where('report.activity_start_time', '08:15')
+                ->where('report.activity_end_time', '12:45'));
+    }
+
+    public function test_quick_report_requires_each_team_member_position(): void
+    {
+        $this->seed(RolePermissionSeeder::class);
+        $team = User::query()->where('email', 'team@indosakti.com')->firstOrFail();
+
+        $this->actingAs($team)
+            ->post(route('quick-reports.store'), [
+                'entry_mode' => 'manual',
+                'manual_event_name' => 'Aktivasi akhir pekan',
+                'manual_variant' => 'general',
+                'manual_venue' => 'Pasar Contoh',
+                'manual_city' => 'Jakarta Selatan',
+                'activity_date' => '2026-11-23',
+                'team_members' => [
+                    ['name' => 'Anggota Satu', 'position' => ''],
+                ],
+            ])
+            ->assertSessionHasErrors('team_members.0.position');
+
+        $this->assertDatabaseMissing('quick_reports', [
+            'user_id' => $team->id,
+            'title' => 'Aktivasi akhir pekan',
+        ]);
+    }
+
     public function test_team_can_submit_a_photo_report_for_an_assigned_event(): void
     {
         $this->seed(RolePermissionSeeder::class);
@@ -428,7 +515,10 @@ class QuickReportControllerTest extends TestCase
                 'event_id' => 'Quick Report untuk event ini sudah dikirim.',
             ]);
 
-        $this->assertSame(500, QuickReport::query()->where('user_id', $teamLeader->id)->firstOrFail()->sampling_target);
+        $report = QuickReport::query()->where('user_id', $teamLeader->id)->firstOrFail();
+        $this->assertSame(500, $report->sampling_target);
+        $this->assertSame('08:45', substr((string) $report->activity_start_time, 0, 5));
+        $this->assertSame('12:45', substr((string) $report->activity_end_time, 0, 5));
         $this->assertSame(1, QuickReport::query()->where('event_id', $event->id)->count());
         $this->assertSame(0, Attendance::query()->where('event_id', $event->id)->count());
         $this->assertDatabaseMissing('attendances', ['event_id' => $event->id]);
@@ -436,6 +526,13 @@ class QuickReportControllerTest extends TestCase
             ->where('event_id', $event->id)
             ->where('user_id', $teamLeader->id)
             ->value('check_in_at'));
+
+        $this->actingAs($teamLeader)
+            ->get(route('quick-reports.show', $report))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('report.activity_start_time', '08:45')
+                ->where('report.activity_end_time', '12:45'));
     }
 
     public function test_quick_report_rejects_an_end_time_before_start_without_recording_attendance(): void
@@ -601,7 +698,6 @@ class QuickReportControllerTest extends TestCase
                 ->where('report.activity_date', '2030-07-12')
                 ->where('report.activity_start_time', '08:10')
                 ->where('report.activity_end_time', '12:20')
-                ->where('report.attendance_status', 'completed')
                 ->where('report.learning', 'Pengunjung ramai setelah jam makan siang.'));
     }
 

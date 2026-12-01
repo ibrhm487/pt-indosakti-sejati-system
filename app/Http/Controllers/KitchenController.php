@@ -10,8 +10,8 @@ use App\Models\KitchenRequest;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\EventAccess;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -24,65 +24,9 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class KitchenController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(): RedirectResponse
     {
-        $user = $request->user();
-
-        $query = KitchenRequest::query()->with([
-            'event:id,event_name,event_date,jug_required',
-            'assignee:id,name',
-            'reports:id,kitchen_request_id,washing_at,cooking_at,ready_at,washing_photo_path,photo_path,ready_photo_path',
-        ]);
-
-        EventAccess::scope($query, $user);
-
-        if ($status = $request->string('status')->toString()) {
-            $query->where('status', $status);
-        }
-
-        if ($eventId = $request->integer('event_id')) {
-            $query->where('event_id', $eventId);
-        }
-
-        if ($date = $request->string('date')->toString()) {
-            $query->where(function (Builder $query) use ($date) {
-                $query->whereDate('preparation_date', $date)
-                    ->orWhereHas('event', fn (Builder $eventQuery) => $eventQuery->whereDate('event_date', $date));
-            });
-        }
-
-        $requests = $query->latest()->paginate(15)->withQueryString()->through(function (KitchenRequest $r) {
-            $report = $r->reports->sortByDesc('id')->first();
-            $stage = $this->stageOf($report);
-
-            return [
-                'id' => $r->id,
-                'event' => $r->event?->event_name,
-                'event_id' => $r->event_id,
-                'event_date' => $r->event?->event_date?->toDateString(),
-                'effective_date' => $r->preparation_date?->toDateString()
-                    ?? $r->event?->event_date?->toDateString(),
-                'jug_quantity' => $r->jug_quantity,
-                'preparation_date' => $r->preparation_date?->toDateString(),
-                'assignee' => $r->assignee?->name,
-                'status' => $r->status->value,
-                'status_label' => $r->status->label(),
-                'stage' => $stage,
-                'stage_label' => $this->stageLabel($stage),
-            ];
-        });
-
-        return Inertia::render('Kitchen/Index', [
-            'requests' => $requests,
-            'filters' => $request->only('status', 'event_id', 'date'),
-            'statuses' => collect(KitchenStatus::cases())->map(fn ($s) => ['value' => $s->value, 'label' => $s->label()]),
-            'canCreate' => $user->hasPermission('kitchen.manage'),
-            'reportMode' => $user->activeRoleSlug() === 'kitchen',
-            'filterEvents' => EventAccess::scope(Event::query()->whereHas('kitchenRequest'), $user, 'id')
-                ->orderBy('event_name')
-                ->get(['id', 'event_name']),
-            ...$this->formOptions(),
-        ]);
+        return redirect()->route('dashboard');
     }
 
     /**

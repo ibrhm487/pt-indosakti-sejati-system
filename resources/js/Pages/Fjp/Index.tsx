@@ -55,6 +55,7 @@ type FjpRow = {
     event_type_id: number | null;
     venue_id: number | null;
     event_date: string | null;
+    week_number: number | null;
     start_time: string | null;
     sampling_target: number | null;
     jug_required: boolean;
@@ -77,6 +78,8 @@ type FjpRow = {
     permitter_quantity_without_milo: number | null;
     team_sampling_quantity_with_milo: number | null;
     team_sampling_quantity_without_milo: number | null;
+    pic_team_leader_name: string | null;
+    pic_spg_name: string | null;
     dapodik_source: string | null;
     planned_team_group_id: string | null;
     planned_team_group_label: string | null;
@@ -86,6 +89,7 @@ type FjpRow = {
         school_name: string;
         start_time: string | null;
     }[];
+    school_order: number | null;
     assignment_status: string;
     assignment_status_label: string;
     team: FjpTeam | null;
@@ -133,9 +137,52 @@ type FjpTeam = {
     }[];
 };
 
+function getTeamMergeKey(row: FjpRow): string | null {
+    if (!row.planned_team_group_label) {
+        return null;
+    }
+
+    return `${row.event_date ?? 'no-date'}|${row.brand_id ?? 'no-brand'}|${row.planned_team_group_id ?? row.planned_team_group_label}`;
+}
+
+function getTeamCellRowSpan(rows: FjpRow[], index: number): number {
+    const mergeKey = getTeamMergeKey(rows[index]);
+    if (mergeKey === null) {
+        return 1;
+    }
+
+    if (index > 0 && getTeamMergeKey(rows[index - 1]) === mergeKey) {
+        return 0;
+    }
+
+    let rowSpan = 1;
+    while (index + rowSpan < rows.length && getTeamMergeKey(rows[index + rowSpan]) === mergeKey) {
+        rowSpan++;
+    }
+
+    return rowSpan;
+}
+
+function TeamGroupCell({ rows, index }: { rows: FjpRow[]; index: number }) {
+    const row = rows[index];
+    const rowSpan = getTeamCellRowSpan(rows, index);
+
+    if (rowSpan === 0) {
+        return null;
+    }
+
+    return (
+        <TD rowSpan={rowSpan} className="whitespace-nowrap font-semibold text-text">
+            {row.planned_team_group_label ?? '—'}
+        </TD>
+    );
+}
+
 type FjpColumn =
     | 'schedule'
     | 'status'
+    | 'team'
+    | 'school_order'
     | 'students'
     | 'city'
     | 'kecamatan'
@@ -148,12 +195,16 @@ type FjpColumn =
     | 'team_sampling_with_milo'
     | 'team_sampling_without_milo'
     | 'team_sampling_percentage'
+    | 'pic_team_members'
     | 'location'
     | 'notes';
 
 const COLUMN_OPTIONS: { key: FjpColumn; label: string }[] = [
     { key: 'schedule', label: 'Jadwal' },
     { key: 'status', label: 'Status FJP' },
+    { key: 'team', label: 'Tim' },
+    { key: 'school_order', label: 'Urutan sekolah' },
+    { key: 'pic_team_members', label: 'Anggota Tim' },
     { key: 'students', label: 'Data siswa' },
     { key: 'city', label: 'Kota' },
     { key: 'kecamatan', label: 'Kecamatan' },
@@ -522,7 +573,9 @@ function InlineText({
         | 'permitter_quantity_with_milo'
         | 'permitter_quantity_without_milo'
         | 'team_sampling_quantity_with_milo'
-        | 'team_sampling_quantity_without_milo';
+        | 'team_sampling_quantity_without_milo'
+        | 'pic_team_leader_name'
+        | 'pic_spg_name'
     value: string | number | null;
     disabled: boolean;
     placeholder?: string;
@@ -793,6 +846,8 @@ export default function FjpIndex({
     canAssignTeam,
     canAssignTeamMembers,
     canUpdateStatus,
+    isPic,
+    isPermitter,
     teamScheduleDate,
 }: {
     fjps: { data: FjpRow[] };
@@ -813,6 +868,8 @@ export default function FjpIndex({
     canAssignTeam: boolean;
     canAssignTeamMembers: boolean;
     canUpdateStatus: boolean;
+    isPic: boolean;
+    isPermitter: boolean;
     teamScheduleDate: string;
 }) {
     const [search, setSearch] = useState(filters.search ?? '');
@@ -845,9 +902,11 @@ export default function FjpIndex({
     const [scheduleImageError, setScheduleImageError] = useState('');
     const [sortColumn, setSortColumn] = useState<'schedule' | 'school' | 'students' | 'status'>('schedule');
     const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
-    const [visibleColumns, setVisibleColumns] = useState<Record<FjpColumn, boolean>>({
+    const [visibleColumns, setVisibleColumns] = useState<Record<FjpColumn, boolean>>(() => ({
         schedule: true,
         status: true,
+        team: true,
+        school_order: true,
         students: true,
         city: true,
         kecamatan: true,
@@ -862,13 +921,19 @@ export default function FjpIndex({
         team_sampling_with_milo: true,
         team_sampling_without_milo: true,
         team_sampling_percentage: true,
-    });
+        pic_team_members: isPic,
+    }));
     const [collapsedDates, setCollapsedDates] = useState<string[]>([]);
     const permissions = usePage().props.auth.permissions;
     const canCreate = permissions.includes('fjp.create');
     const canUpdate = permissions.includes('fjp.update');
     const canDelete = permissions.includes('fjp.delete');
-    const availableColumns = COLUMN_OPTIONS;
+    const tableColumns = isPic || isPermitter
+        ? COLUMN_OPTIONS
+        : COLUMN_OPTIONS.filter(({ key }) => key !== 'pic_team_members');
+    const availableColumns = isPic || isPermitter
+        ? tableColumns.filter(({ key }) => key === 'pic_team_members')
+        : tableColumns;
 
     const form = useForm<FjpFormData>(EMPTY_FJP_FORM);
     const dapodikRowsForm = useForm<{
@@ -1107,6 +1172,11 @@ export default function FjpIndex({
     const submitDapodikRows = (event: FormEvent) => {
         event.preventDefault();
 
+        if (brandId === '') {
+            pushToast('error', 'Pilih brand pada filter sebelum menyimpan data FJP Dapodik.');
+            return;
+        }
+
         if (pendingDapodikRows.some((row) => row.detail === null)) {
             pushToast('error', 'Pilih sekolah dari Dapodik pada setiap baris sebelum menyimpan.');
             return;
@@ -1140,7 +1210,7 @@ export default function FjpIndex({
 
         dapodikRowsForm.transform(() => ({
             schools,
-            brand_id: brandId === '' ? null : Number(brandId),
+            brand_id: Number(brandId),
             event_type_id: eventType?.id ?? null,
         }));
         dapodikRowsForm.post(route('fjp.dapodik-schools.batch'), {
@@ -1316,8 +1386,9 @@ export default function FjpIndex({
     }, [fjps.data, sortColumn, sortDirection, teamScheduleTimesByFjpId]);
 
     const visibleColumnCount =
-        3 +
-        availableColumns.filter(({ key }) => visibleColumns[key]).length;
+        4 +
+        tableColumns.filter(({ key }) => visibleColumns[key]).length +
+        Number(visibleColumns.pic_team_members);
 
     const toggleSort = (column: typeof sortColumn) => {
         if (sortColumn === column) {
@@ -1407,12 +1478,12 @@ export default function FjpIndex({
                 <form onSubmit={submit} className="flex flex-col gap-3">
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
                         <label className="flex min-w-64 flex-1 flex-col gap-1.5 text-xs font-medium text-muted">
-                            Cari sekolah atau nomor FJP
+                            Cari nama sekolah, nomor FJP, atau tanggal
                             <span className="relative">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
                                 <Input
                                     className="pl-9"
-                                    placeholder="Nama sekolah, event, atau nomor FJP…"
+                                    placeholder="Nama sekolah, event, nomor FJP, atau tanggal (dd/mm/yyyy)"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                 />
@@ -1463,6 +1534,11 @@ export default function FjpIndex({
                             <p className="mt-1 text-xs text-muted">
                                 Pilih sekolah dari Dapodik dan kelompokkan ke tim. Anggota tim baru ditentukan setelah FJP berstatus Confirm.
                             </p>
+                            {brandId === '' && (
+                                <p className="mt-1 text-xs font-medium text-warning">
+                                    Pilih brand pada filter sebelum menyimpan FJP baru.
+                                </p>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             {pendingDapodikRows.length > 0 && (
@@ -1500,6 +1576,7 @@ export default function FjpIndex({
                                     form="fjp-dapodik-batch-form"
                                     disabled={
                                         dapodikRowsForm.processing ||
+                                        brandId === '' ||
                                         pendingDapodikRows.some((row) => row.detail === null)
                                     }
                                 >
@@ -1691,7 +1768,7 @@ export default function FjpIndex({
             </section>
 
             <CardTable>
-                {fjps.data.length === 0 ? (
+                {fjps.data.length === 0 && pendingDapodikRows.length === 0 ? (
                     <EmptyState
                         title="Belum ada FJP"
                         description="Buat FJP baru untuk memulai."
@@ -1801,6 +1878,11 @@ export default function FjpIndex({
                                         <p className="mt-0.5 text-[11px] text-muted">
                                             Pilih sekolah dan lengkapi jadwal
                                         </p>
+                                        {brandId === '' && (
+                                            <p className="mt-1 text-[11px] font-medium text-warning">
+                                                Pilih brand pada filter sebelum menyimpan FJP baru.
+                                            </p>
+                                        )}
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <span className="rounded-full bg-page px-2.5 py-1 text-xs font-medium text-muted">
@@ -1812,6 +1894,7 @@ export default function FjpIndex({
                                             size="sm"
                                             disabled={
                                                 dapodikRowsForm.processing ||
+                                                brandId === '' ||
                                                 pendingDapodikRows.some((row) => row.detail === null)
                                             }
                                         >
@@ -1914,11 +1997,18 @@ export default function FjpIndex({
                                 </div>
                             </form>
                         )}
-                        <div className="max-h-[70vh] overflow-auto">
+                        {fjps.data.length === 0 ? (
+                            <EmptyState
+                                title="Belum ada FJP"
+                                description="Pilih sekolah pada baris baru di atas, lalu simpan untuk membuat FJP pertama."
+                            />
+                        ) : (
+                            <div className="max-h-[70vh] overflow-auto">
                             <table className="min-w-max w-full border-collapse caption-bottom text-xs [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1.5 [&_th]:border [&_th]:border-emerald-900/30 [&_th]:px-2 [&_th]:py-2">
                                 <THead className="sticky top-0 z-20 [&_th]:text-white">
                                     <TR className="bg-emerald-800 hover:bg-emerald-800">
                                         <TH rowSpan={2} className="w-12 whitespace-nowrap">No</TH>
+                                        <TH rowSpan={2} className="min-w-20 whitespace-nowrap">Week</TH>
                                         <TH rowSpan={2} className="min-w-64">
                                             <button
                                                 type="button"
@@ -1929,16 +2019,21 @@ export default function FjpIndex({
                                                 <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', sortColumn === 'school' && sortDirection === 'asc' && 'rotate-180')} />
                                             </button>
                                         </TH>
-                                        {(visibleColumns.schedule || visibleColumns.status) && (
+                                        {(visibleColumns.schedule || visibleColumns.status || visibleColumns.team || visibleColumns.school_order) && (
                                             <TH
                                                 colSpan={
                                                     Number(visibleColumns.schedule) +
-                                                    Number(visibleColumns.status)
+                                                    Number(visibleColumns.status) +
+                                                    Number(visibleColumns.team) +
+                                                    Number(visibleColumns.school_order)
                                                 }
                                                 className="text-center"
                                             >
-                                                Periode &amp; identitas
+                                                Jadwal, tim &amp; urutan
                                             </TH>
+                                        )}
+                                        {visibleColumns.pic_team_members && (
+                                            <TH colSpan={2} className="text-center">Anggota Tim</TH>
                                         )}
                                         {visibleColumns.students && (
                                             <TH colSpan={1} className="text-center">Data siswa</TH>
@@ -2025,6 +2120,18 @@ export default function FjpIndex({
                                                 </button>
                                             </TH>
                                         )}
+                                        {visibleColumns.team && (
+                                            <TH className="min-w-24 whitespace-nowrap">Tim</TH>
+                                        )}
+                                        {visibleColumns.school_order && (
+                                            <TH className="min-w-28 whitespace-nowrap">Urutan sekolah</TH>
+                                        )}
+                                        {visibleColumns.pic_team_members && (
+                                            <>
+                                                <TH className="min-w-36 whitespace-nowrap">TL</TH>
+                                                <TH className="min-w-36 whitespace-nowrap">SPG</TH>
+                                            </>
+                                        )}
                                         {visibleColumns.students && (
                                             <TH className="text-right">
                                                 <button
@@ -2108,6 +2215,9 @@ export default function FjpIndex({
                                                     <TR key={f.id} className="align-top even:bg-page/40 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30">
                                                         <TD className="text-xs tabular-nums text-muted">
                                                             {String(index + 1).padStart(2, '0')}
+                                                        </TD>
+                                                        <TD className="whitespace-nowrap text-xs font-semibold text-primary">
+                                                            {f.week_number === null ? '—' : `Week ${f.week_number}`}
                                                         </TD>
                                                         <TD>
                                                             {canUpdate ? (
@@ -2193,6 +2303,38 @@ export default function FjpIndex({
                                                                 ) : (
                                                                     <FjpStatusBadge status={f.status} label={f.status_label} />
                                                                 )}
+                                                            </TD>
+                                                        )}
+                                                        {visibleColumns.team && <TeamGroupCell rows={rows} index={index} />}
+                                                        {visibleColumns.school_order && (
+                                                            <TD>
+                                                                {f.school_order !== null
+                                                                    ? `Urutan ke-${f.school_order}`
+                                                                    : '—'}
+                                                            </TD>
+                                                        )}
+                                                        {visibleColumns.pic_team_members && getTeamCellRowSpan(rows, index) !== 0 && (
+                                                            <TD rowSpan={getTeamCellRowSpan(rows, index)}>
+                                                                <InlineText
+                                                                    fjpId={f.id}
+                                                                    field="pic_team_leader_name"
+                                                                    value={f.pic_team_leader_name}
+                                                                    disabled={!isPic || !canUpdate || f.status !== 'confirm'}
+                                                                    placeholder={f.status === 'confirm' ? 'Nama TL' : 'Menunggu Confirm'}
+                                                                    className="min-w-32"
+                                                                />
+                                                            </TD>
+                                                        )}
+                                                        {visibleColumns.pic_team_members && getTeamCellRowSpan(rows, index) !== 0 && (
+                                                            <TD rowSpan={getTeamCellRowSpan(rows, index)}>
+                                                                <InlineText
+                                                                    fjpId={f.id}
+                                                                    field="pic_spg_name"
+                                                                    value={f.pic_spg_name}
+                                                                    disabled={!isPic || !canUpdate || f.status !== 'confirm'}
+                                                                    placeholder={f.status === 'confirm' ? 'Nama SPG' : 'Menunggu Confirm'}
+                                                                    className="min-w-32"
+                                                                />
                                                             </TD>
                                                         )}
                                                         {visibleColumns.students && (
@@ -2449,8 +2591,9 @@ export default function FjpIndex({
                                     );
                                 })}
                             </table>
-                        </div>
-                        <Pagination paginator={fjps} />
+                            </div>
+                        )}
+                        {fjps.data.length > 0 && <Pagination paginator={fjps} />}
                     </>
                 )}
             </CardTable>

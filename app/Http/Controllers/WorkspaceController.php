@@ -24,7 +24,7 @@ class WorkspaceController extends Controller
 
     public function dapur(): RedirectResponse
     {
-        return redirect()->route('kitchen.index');
+        return redirect()->route('dashboard');
     }
 
     public function pic(): RedirectResponse

@@ -173,7 +173,7 @@ export default function KitchenForm({
                     <Button type="submit" variant="primary" disabled={form.processing}>
                         {form.processing ? 'Menyimpan…' : reportMode ? 'Buat Laporan' : 'Simpan'}
                     </Button>
-                    <Link href={route('kitchen.index')}>
+                    <Link href={route('dashboard')}>
                         <Button type="button" variant="outline">
                             Batal
                         </Button>

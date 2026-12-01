@@ -95,6 +95,20 @@ class FjpIndexFiltersTest extends TestCase
         $this->assertFalse($ids->contains($outside->id));
     }
 
+    public function test_fjp_index_displays_the_iso_week_for_scheduled_rows(): void
+    {
+        $admin = $this->admin();
+        $fjp = $this->createFjp([
+            'event_date' => '2026-01-05',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('fjp.index'));
+        $response->assertOk();
+        $row = collect($response->inertiaProps('fjps.data'))->firstWhere('id', $fjp->id);
+
+        $this->assertSame(2, $row['week_number']);
+    }
+
     public function test_status_counts_respect_the_brand_filter(): void
     {
         $admin = $this->admin();

@@ -32,6 +32,14 @@ class Permissions
                 'assign_team_members' => 'Membagikan anggota tim FJP',
                 'delete' => 'Hapus FJP',
             ],
+            'team_schedules' => [
+                'view' => 'Lihat pembagian tim event',
+                'manage' => 'Kelola jadwal pembagian tim',
+                'assign_members' => 'Membagikan anggota tim event',
+            ],
+            'pic_team_notes' => [
+                'manage' => 'Kelola catatan PIC',
+            ],
             'venues' => [
                 'view' => 'Lihat lokasi',
                 'approve' => 'Setujui lokasi',
@@ -55,6 +63,9 @@ class Permissions
                 'view' => 'Lihat kitchen',
                 'manage' => 'Kelola tugas kitchen',
             ],
+            'kitchen_reports' => [
+                'view' => 'Lihat laporan Kitchen',
+            ],
             'reports' => [
                 'view' => 'Lihat laporan',
                 'create' => 'Buat laporan',
@@ -64,6 +75,19 @@ class Permissions
             'quick_reports' => [
                 'view' => 'Lihat laporan cepat',
                 'create' => 'Buat laporan cepat',
+            ],
+            'document_reports' => [
+                'view' => 'Lihat laporan dokumen',
+                'create' => 'Unggah laporan dokumen',
+                'review' => 'Periksa laporan dokumen',
+            ],
+            'activity_reports' => [
+                'view' => 'Lihat laporan activity',
+                'create' => 'Unggah laporan activity',
+                'review' => 'Periksa laporan activity',
+            ],
+            'team_reports' => [
+                'view' => 'Lihat dan unduh laporan tim',
             ],
             'targets' => [
                 'manage' => 'Kelola target kuartal',

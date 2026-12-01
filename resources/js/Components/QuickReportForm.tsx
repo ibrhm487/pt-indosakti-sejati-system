@@ -1,18 +1,17 @@
 import { Button, Field, Input, Select, Textarea } from '@/Components/ui';
-import { compressImageFiles, formatFileSize } from '@/lib/images';
 import { InertiaFormProps } from '@inertiajs/react';
 import {
     BarChart3,
-    Camera,
     Copy,
     Check,
-    MapPin,
     MessageCircle,
     PenLine,
+    Plus,
     ShoppingCart,
-    Video,
+    Trash2,
+    Users,
 } from 'lucide-react';
-import { ChangeEvent, ReactNode, RefObject, useState } from 'react';
+import { ReactNode, useState } from 'react';
 
 export type QuickReportVariant = 'school' | 'instore' | 'general';
 
@@ -33,12 +32,30 @@ export type QuickReportEventOption = {
 };
 
 export type QuickReportFormData = {
-    event_id: string;
+    entry_mode: 'manual';
+    manual_event_name: string;
+    manual_brand: string;
+    manual_venue: string;
+    manual_city: string;
+    manual_variant: QuickReportVariant;
     activity_date: string;
     activity_start_time: string;
     activity_end_time: string;
     sampling_target: string;
     sampling_actual: string;
+    channel: string;
+    consumer_count: string;
+    non_consumer_count: string;
+    switching_target: string;
+    switching_actual: string;
+    barcode_scans: string;
+    school_student_count: string;
+    school_teacher_count: string;
+    school_male_student_count: string;
+    school_female_student_count: string;
+    school_milo_sachet_count: string;
+    school_milo_uht_count: string;
+    school_venues: QuickReportSchoolVenue[];
     selling_target: string;
     selling_actual: string;
     booth_package_1: string;
@@ -48,17 +65,53 @@ export type QuickReportFormData = {
     store_package_2: string;
     store_package_3: string;
     learning: string;
-    photos: File[];
-    videos: File[];
+    team_members: { name: string; position: string }[];
 };
 
+export type QuickReportSchoolVenue = {
+    venue_name: string;
+    city: string;
+    sampling_target: string;
+    sampling_actual: string;
+    student_count: string;
+    teacher_count: string;
+    male_student_count: string;
+    female_student_count: string;
+    milo_sachet_count: string;
+    milo_uht_count: string;
+};
+
+const blankSchoolVenue = (): QuickReportSchoolVenue => ({
+    venue_name: '', city: '', sampling_target: '', sampling_actual: '',
+    student_count: '', teacher_count: '', male_student_count: '',
+    female_student_count: '', milo_sachet_count: '', milo_uht_count: '',
+});
+
 export const EMPTY_QUICK_REPORT_FORM: QuickReportFormData = {
-    event_id: '',
+    entry_mode: 'manual',
+    manual_event_name: '',
+    manual_brand: '',
+    manual_venue: '',
+    manual_city: '',
+    manual_variant: 'general',
     activity_date: '',
     activity_start_time: '',
     activity_end_time: '',
     sampling_target: '',
     sampling_actual: '',
+    channel: '',
+    consumer_count: '',
+    non_consumer_count: '',
+    switching_target: '',
+    switching_actual: '',
+    barcode_scans: '',
+    school_student_count: '',
+    school_teacher_count: '',
+    school_male_student_count: '',
+    school_female_student_count: '',
+    school_milo_sachet_count: '',
+    school_milo_uht_count: '',
+    school_venues: [blankSchoolVenue()],
     selling_target: '',
     selling_actual: '',
     booth_package_1: '',
@@ -68,8 +121,7 @@ export const EMPTY_QUICK_REPORT_FORM: QuickReportFormData = {
     store_package_2: '',
     store_package_3: '',
     learning: '',
-    photos: [],
-    videos: [],
+    team_members: [{ name: '', position: '' }],
 };
 
 const variantLabel = (variant: QuickReportVariant): string => {
@@ -108,17 +160,62 @@ export const buildQuickReportMessage = (
     }
 
     if (event.variant === 'school') {
+        const venues = data.school_venues.length > 0 ? data.school_venues : [{
+            ...blankSchoolVenue(), venue_name: event.venue || event.event_name, city: event.city || '',
+            sampling_target: data.sampling_target, sampling_actual: data.sampling_actual,
+            student_count: data.school_student_count, teacher_count: data.school_teacher_count,
+            male_student_count: data.school_male_student_count, female_student_count: data.school_female_student_count,
+            milo_sachet_count: data.school_milo_sachet_count, milo_uht_count: data.school_milo_uht_count,
+        }];
+        const lines = [
+            `*${(event.brand ?? 'MILO').toUpperCase()} SCHOOL*`,
+            `*${formatSchoolDate(data.activity_date || event.activity_date || event.event_date || '')}*`,
+        ];
+        venues.forEach((venue, index) => {
+            lines.push(
+                '', `${index + 1}.`, `Venue* ${index + 1} : ${venue.venue_name || '-'}`,
+                `Kota : ${venue.city || '-'}`, '', 'KPI', 'Sampling',
+                `- Target : ${venue.sampling_target || '-'}`,
+                `- Actual : ${venue.sampling_actual || '-'}`,
+                `- Jumlah Siswa : ${venue.student_count || '-'}`,
+                `- Jumlah Guru  : ${venue.teacher_count || '-'}`,
+                `- Jumlah siswa laki laki: ${venue.male_student_count || '-'}`,
+                `- Jumlah siswa perempuan: ${venue.female_student_count || '-'}`,
+                '', 'Selling',
+                `* ${event.brand ?? 'MILO'} 3IN1 SACHET : ${venue.milo_sachet_count || '-'} SACHET`,
+                `* ${event.brand ?? 'MILO'} UHT : ${venue.milo_uht_count || '-'}`,
+            );
+        });
+        lines.push('', 'Learning:', data.learning || '-');
+        return lines.join('\n');
+    }
+
+    const date = data.activity_date || event.activity_date || event.event_date || '';
+
+    if (event.variant === 'instore') {
         return [
-            '*QUICK REPORT*',
-            '*MILO SCHOOL SAMPLING*',
+            `*IN STORE ${(data.channel || `${event.brand ?? 'MILO'} 3 IN 1`).toUpperCase()}*`,
+            `Channel : ${data.channel || `${event.brand ?? 'MILO'} 3 IN 1`}`,
+            `Hari/Tanggal : ${formatSchoolDate(date)}`,
+            `Venue : ${event.venue ?? '-'}`,
+            `Kota : ${event.city ?? '-'}`,
             '',
-            `Hari/Tgl : ${formatSchoolDate(data.activity_date || event.activity_date || event.event_date || '')}`,
-            `Sekolah  : ${event.venue || event.event_name}`,
-            `Kota     : ${event.city ?? '-'}`,
+            'KPI',
+            '*Sampling',
+            `* Target : ${data.sampling_target || 0}`,
+            `* Actual : ${data.sampling_actual || 0}`,
+            `* Konsumen : ${data.consumer_count || '-'}`,
+            `* Non Konsumen : ${data.non_consumer_count || '-'}`,
             '',
-            '*KPI SAMPLING*',
-            `Target : ${data.sampling_target || 0}`,
-            `Actual : ${data.sampling_actual || 0}`,
+            '*Switching',
+            `* Target : ${data.switching_target || 0}`,
+            `* Actual : ${data.switching_actual || 0}`,
+            '',
+            `* Scan Barcode/1st party data : ${data.barcode_scans || 0}`,
+            '',
+            '*Selling IDR',
+            `* Target : ${formatRupiah(data.selling_target)}`,
+            `* Actual : ${formatRupiah(data.selling_actual)}`,
             '',
             'Learning:',
             data.learning || '-',
@@ -127,37 +224,39 @@ export const buildQuickReportMessage = (
 
     const lines = [
         '*QUICK REPORT*',
-        `*${variantLabel(event.variant)}*`,
+        `*${event.event_name.toUpperCase()}*`,
         '',
-        `Event: ${event.event_name}`,
-        `Brand: ${event.brand ?? '-'}`,
-        `Hari/Tanggal: ${data.activity_date || event.activity_date || event.event_date || '-'}`,
-        `Waktu: ${data.activity_start_time || '-'} - ${data.activity_end_time || '-'}`,
-        `Venue: ${event.venue ?? '-'}`,
-        `Kota: ${event.city ?? '-'}`,
+        `Hari : ${date ? formatSchoolDate(date).split(', ')[0] : '-'}`,
+        `Tgl : ${date ? formatSchoolDate(date).split(', ').slice(1).join(', ') : '-'}`,
+        `Venue : ${event.venue ?? '-'}`,
+        `Kota : ${event.city ?? '-'}`,
         '',
-        `Sampling: ${data.sampling_actual || 0} / ${data.sampling_target || 0}`,
-        `Selling: ${formatRupiah(data.selling_actual)} / ${formatRupiah(
-            data.selling_target,
-        )}`,
+        'KPI',
+        'Sampling',
+        `Target : ${data.sampling_target || 0}`,
+        `Actual : ${data.sampling_actual || 0}`,
+        '',
+        'Selling',
+        `Target : ${formatRupiah(data.selling_target)}`,
+        `Actual : ${formatRupiah(data.selling_actual)}`,
     ];
 
-    if (event.variant !== 'instore') {
+    if (event.variant === 'general') {
         lines.push(
             '',
-            'Selling Booth (Pcs)',
-            `Paket 1: ${data.booth_package_1 || 0}`,
-            `Paket 2: ${data.booth_package_2 || 0}`,
-            `Paket 3: ${data.booth_package_3 || 0}`,
+            'Selling Booth',
+            `- Paket 1 Renceng : ${data.booth_package_1 || '-'} Pcs`,
+            `- Paket 2 Renceng : ${data.booth_package_2 || '-'} Pcs`,
+            `- Paket 3 Renceng : ${data.booth_package_3 || '-'} Pcs`,
         );
     }
 
     lines.push(
         '',
-        'Selling Toko (Pcs)',
-        `Paket 1: ${data.store_package_1 || 0}`,
-        `Paket 2: ${data.store_package_2 || 0}`,
-        `Paket 3: ${data.store_package_3 || 0}`,
+        'Selling Toko',
+        `- Paket 1 Renceng : ${data.store_package_1 || '-'} Pcs`,
+        `- Paket 2 Renceng : ${data.store_package_2 || '-'} Pcs`,
+        `- Paket 3 Renceng : ${data.store_package_3 || '-'} Pcs`,
     );
 
     lines.push('', 'Learning:', data.learning || '-');
@@ -223,106 +322,180 @@ function NumberField({
 
 export default function QuickReportForm({
     form,
-    events,
-    photosInputRef,
-    videosInputRef,
 }: {
     form: InertiaFormProps<QuickReportFormData>;
-    events: QuickReportEventOption[];
-    photosInputRef?: RefObject<HTMLInputElement | null>;
-    videosInputRef?: RefObject<HTMLInputElement | null>;
 }) {
     const { data, setData, errors } = form;
     const [copied, setCopied] = useState(false);
-    const [compressingPhotos, setCompressingPhotos] = useState(false);
-    const selectedEvent = events.find((event) => String(event.id) === data.event_id);
+    const selectedEvent = {
+            id: 0,
+            event_name: data.manual_event_name || 'Nama kegiatan',
+            event_date: data.activity_date || null,
+            activity_date: data.activity_date || null,
+            activity_start_time: data.activity_start_time || null,
+            activity_end_time: data.activity_end_time || null,
+            sampling_target: null,
+            brand: data.manual_brand || null,
+            venue: data.manual_venue || null,
+            city: data.manual_city || null,
+            event_type_slug: data.manual_variant,
+            event_type_name: data.manual_variant,
+            variant: data.manual_variant,
+        } satisfies QuickReportEventOption;
     const message = buildQuickReportMessage(selectedEvent, data);
-    const totalUploadBytes = [...data.photos, ...data.videos].reduce(
-        (total, file) => total + file.size,
-        0,
-    );
-    const uploadTooLarge = totalUploadBytes > 120 * 1024 * 1024;
-
-    const handlePhotosChange = async (event: ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(event.target.files ?? []);
-
-        setData('photos', files);
-
-        if (files.length === 0) {
-            return;
-        }
-
-        setCompressingPhotos(true);
-
-        try {
-            setData('photos', await compressImageFiles(files));
-        } finally {
-            setCompressingPhotos(false);
-        }
-    };
-
-    const selectEvent = (value: string) => {
-        const event = events.find((item) => String(item.id) === value);
-
-        setData({
-            ...data,
-            event_id: value,
-            activity_date: event?.activity_date ?? '',
-            activity_start_time: event?.activity_start_time ?? '',
-            activity_end_time: event?.activity_end_time ?? '',
-            sampling_target:
-                event?.sampling_target !== null && event?.sampling_target !== undefined
-                    ? String(event.sampling_target)
-                    : '',
-        });
-    };
-
     return (
         <div className="space-y-6">
             <Section icon={<PenLine className="h-3.5 w-3.5" />} title="Informasi Event">
-                <Field label="Event" error={errors.event_id}>
-                    <Select value={data.event_id} onChange={(e) => selectEvent(e.target.value)}>
-                        <option value="">Pilih event yang ditugaskan</option>
-                        {events.map((event) => (
-                            <option key={event.id} value={event.id}>
-                                {event.event_name}
-                                {event.event_date ? ` (${event.event_date})` : ''}
-                            </option>
-                        ))}
+                <Field label="Nama kegiatan" required error={errors.manual_event_name}>
+                    <Input required maxLength={180} value={data.manual_event_name} onChange={(e) => setData('manual_event_name', e.target.value)} placeholder="Contoh: MILO PESTA PASAR" />
+                </Field>
+                <Field label="Jenis kegiatan" required error={errors.manual_variant}>
+                    <Select required value={data.manual_variant} onChange={(e) => setData('manual_variant', e.target.value as QuickReportVariant)}>
+                        <option value="school">Reguler (School)</option>
+                        <option value="instore">In Store</option>
+                        <option value="general">Non Reguler / Pesta Pasar</option>
                     </Select>
                 </Field>
-                {selectedEvent && (
-                    <div className="grid gap-2 rounded-xl bg-page/60 p-3 text-xs text-muted sm:grid-cols-2">
-                        <p className="sm:col-span-2">
-                            <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
-                                Template {variantLabel(selectedEvent.variant)}
-                            </span>
-                        </p>
-                        <p>
-                            <span className="font-medium text-text">Brand:</span>{' '}
-                            {selectedEvent.brand ?? '-'}
-                        </p>
-                        <p className="inline-flex items-center gap-1">
-                            <MapPin className="h-3.5 w-3.5" />
-                            {selectedEvent.venue ?? 'Lokasi belum diisi'}
-                        </p>
-                        <p>
-                            <span className="font-medium text-text">Kota:</span>{' '}
-                            {selectedEvent.city ?? '-'}
-                        </p>
-                    </div>
+                <Field label="Brand" error={errors.manual_brand}>
+                    <Input maxLength={120} value={data.manual_brand} onChange={(e) => setData('manual_brand', e.target.value)} placeholder="Contoh: MILO" />
+                </Field>
+                {data.manual_variant !== 'school' && <>
+                    <Field label="Venue" required error={errors.manual_venue}>
+                        <Input required maxLength={255} value={data.manual_venue} onChange={(e) => setData('manual_venue', e.target.value)} placeholder="Nama venue" />
+                    </Field>
+                    <Field label="Kota" required error={errors.manual_city}>
+                        <Input required maxLength={120} value={data.manual_city} onChange={(e) => setData('manual_city', e.target.value)} placeholder="Nama kota" />
+                    </Field>
+                </>}
+                <div className="rounded-xl bg-page/60 p-3 text-xs text-muted">
+                    <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 font-semibold uppercase tracking-wide text-primary">Template {variantLabel(selectedEvent.variant)}</span>
+                    <p className="mt-2">Isi laporan secara manual. Susunan form dan preview mengikuti jenis kegiatan yang dipilih.</p>
+                </div>
+                {selectedEvent?.variant === 'instore' && (
+                    <Field label="Channel" error={errors.channel}>
+                        <Input
+                            value={data.channel}
+                            maxLength={120}
+                            onChange={(e) => setData('channel', e.target.value)}
+                            placeholder="Contoh: MILO 3 IN 1"
+                        />
+                    </Field>
                 )}
             </Section>
 
+            <Section icon={<Users className="h-3.5 w-3.5" />} title="Anggota Tim">
+                <p className="text-xs text-muted">
+                    Masukkan nama dan jabatan setiap anggota yang ikut dalam kegiatan ini.
+                </p>
+                <div className="space-y-2">
+                    {data.team_members.map((member, index) => (
+                        <div key={index} className="flex items-end gap-2">
+                            <div className="grid flex-1 gap-2 sm:grid-cols-2">
+                                <Field
+                                    label={`Nama anggota ${index + 1}`}
+                                    required
+                                    error={errors[`team_members.${index}.name`]}
+                                >
+                                    <Input
+                                        required
+                                        maxLength={255}
+                                        value={member.name}
+                                        onChange={(event) => setData('team_members', data.team_members.map((current, memberIndex) =>
+                                            memberIndex === index ? { ...current, name: event.target.value } : current,
+                                        ))}
+                                        placeholder="Nama anggota tim"
+                                    />
+                                </Field>
+                                <Field
+                                    label="Jabatan"
+                                    required
+                                    error={errors[`team_members.${index}.position`]}
+                                >
+                                    <Select
+                                        required
+                                        value={member.position}
+                                        onChange={(event) => setData('team_members', data.team_members.map((current, memberIndex) =>
+                                            memberIndex === index ? { ...current, position: event.target.value } : current,
+                                        ))}
+                                    >
+                                        <option value="">Pilih jabatan</option>
+                                        <option value="TL">TL</option>
+                                        <option value="SPG">SPG</option>
+                                        <option value="CREW">CREW</option>
+                                    </Select>
+                                </Field>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                aria-label={`Hapus anggota ${index + 1}`}
+                                disabled={data.team_members.length <= 1}
+                                onClick={() => setData('team_members', data.team_members.filter((_, memberIndex) => memberIndex !== index))}
+                            >
+                                <Trash2 className="h-4 w-4" />
+                            </Button>
+                        </div>
+                    ))}
+                </div>
+                {errors.team_members && <p className="text-xs text-danger">{errors.team_members}</p>}
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setData('team_members', [...data.team_members, { name: '', position: '' }])}
+                >
+                    <Plus className="h-4 w-4" />
+                    Tambah anggota tim
+                </Button>
+            </Section>
+
+            {selectedEvent?.variant === 'school' && (
+                <Section icon={<BarChart3 className="h-3.5 w-3.5" />} title="Venue Sekolah & KPI per Venue">
+                    <p className="text-xs text-muted">Tambahkan satu baris untuk setiap sekolah dalam tim ini. KPI dan penjualan disimpan terpisah untuk tiap sekolah.</p>
+                    <div className="space-y-4">
+                        {data.school_venues.map((venue, index) => (
+                            <div key={index} className="space-y-3 rounded-xl border border-border p-4">
+                                <div className="flex items-center justify-between">
+                                    <h3 className="text-sm font-semibold text-text">Venue {index + 1}</h3>
+                                    {data.school_venues.length > 1 && <Button type="button" size="sm" variant="outline" onClick={() => setData('school_venues', data.school_venues.filter((_, row) => row !== index))}><Trash2 className="h-4 w-4" /> Hapus</Button>}
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <Field label="Nama sekolah / venue" required error={errors[`school_venues.${index}.venue_name`]}><Input required maxLength={255} value={venue.venue_name} onChange={(e) => setData('school_venues', data.school_venues.map((row, i) => i === index ? { ...row, venue_name: e.target.value } : row))} placeholder="Contoh: SDN JATIMELATI 1" /></Field>
+                                    <Field label="Kota" required error={errors[`school_venues.${index}.city`]}><Input required maxLength={120} value={venue.city} onChange={(e) => setData('school_venues', data.school_venues.map((row, i) => i === index ? { ...row, city: e.target.value } : row))} placeholder="Contoh: BEKASI" /></Field>
+                                    {([
+                                        ['sampling_target', 'Target Sampling'], ['sampling_actual', 'Actual Sampling'],
+                                        ['student_count', 'Jumlah Siswa'], ['teacher_count', 'Jumlah Guru'],
+                                        ['male_student_count', 'Jumlah siswa laki laki'], ['female_student_count', 'Jumlah siswa perempuan'],
+                                        ['milo_sachet_count', 'MILO 3IN1 Sachet'], ['milo_uht_count', 'MILO UHT'],
+                                    ] as const).map(([key, label]) => <NumberField key={key} label={label} value={venue[key]} error={errors[`school_venues.${index}.${key}`]} onChange={(value) => setData('school_venues', data.school_venues.map((row, i) => i === index ? { ...row, [key]: value } : row))} />)}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <Button type="button" variant="outline" onClick={() => setData('school_venues', [...data.school_venues, blankSchoolVenue()])}><Plus className="h-4 w-4" /> Tambah venue / sekolah</Button>
+                </Section>
+            )}
+
+            {selectedEvent?.variant === 'instore' && (
+                <Section icon={<BarChart3 className="h-3.5 w-3.5" />} title="Konsumen, Switching & Barcode">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <NumberField label="Jumlah Konsumen" value={data.consumer_count} error={errors.consumer_count} onChange={(value) => setData('consumer_count', value)} />
+                        <NumberField label="Jumlah Non Konsumen" value={data.non_consumer_count} error={errors.non_consumer_count} onChange={(value) => setData('non_consumer_count', value)} />
+                        <NumberField label="Target Switching" value={data.switching_target} error={errors.switching_target} onChange={(value) => setData('switching_target', value)} />
+                        <NumberField label="Actual Switching" value={data.switching_actual} error={errors.switching_actual} onChange={(value) => setData('switching_actual', value)} />
+                        <NumberField label="Scan Barcode / 1st party data" value={data.barcode_scans} error={errors.barcode_scans} onChange={(value) => setData('barcode_scans', value)} />
+                    </div>
+                </Section>
+            )}
+
             <Section icon={<PenLine className="h-3.5 w-3.5" />} title="Jadwal & Absensi">
                 <p className="text-xs text-muted">
-                    Tanggal dan jam otomatis mengikuti jadwal yang ditetapkan PIC. Sesuaikan
-                    bila ada perubahan aktual sebelum mengirim laporan.
+                    Isi tanggal kegiatan secara manual. Jam kegiatan bersifat opsional.
                 </p>
                 <div className="grid gap-4 sm:grid-cols-3">
-                    <Field label="Tanggal Kegiatan" error={errors.activity_date}>
+                    <Field label="Tanggal Kegiatan" required={data.entry_mode === 'manual'} error={errors.activity_date}>
                         <Input
                             type="date"
+                            required={data.entry_mode === 'manual'}
                             value={data.activity_date}
                             onChange={(e) => setData('activity_date', e.target.value)}
                         />
@@ -344,7 +517,7 @@ export default function QuickReportForm({
                 </div>
             </Section>
 
-            <Section icon={<BarChart3 className="h-3.5 w-3.5" />} title="KPI Sampling">
+            {selectedEvent?.variant !== 'school' && <Section icon={<BarChart3 className="h-3.5 w-3.5" />} title="KPI Sampling">
                 <div className="grid gap-4 sm:grid-cols-2">
                     <NumberField
                         label="Target"
@@ -363,7 +536,7 @@ export default function QuickReportForm({
                     Target terisi otomatis dari Jumlah Siswa versi Sekolah pada FJP dan dapat
                     disesuaikan sebelum dikirim.
                 </p>
-            </Section>
+            </Section>}
 
             {selectedEvent?.variant !== 'school' && (
                 <Section icon={<ShoppingCart className="h-3.5 w-3.5" />} title="KPI Selling">
@@ -483,89 +656,6 @@ export default function QuickReportForm({
                 </Button>
             </Section>
 
-            <Section
-                icon={<Camera className="h-3.5 w-3.5" />}
-                title="Foto & Video Aktivitas"
-            >
-                <Field
-                    label="Foto kegiatan (bisa pilih beberapa; JPG, PNG, atau WEBP; maks. 10 MB per foto; foto besar otomatis diperkecil)"
-                    error={
-                        errors.photos ??
-                        errors['photos.0'] ??
-                        (errors as Record<string, string | undefined>).photo
-                    }
-                >
-                    <Input
-                        ref={photosInputRef}
-                        required
-                        multiple
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handlePhotosChange}
-                    />
-                </Field>
-                {compressingPhotos && (
-                    <p className="text-xs text-muted">Mengoptimalkan ukuran foto…</p>
-                )}
-                {data.photos.length > 0 && (
-                    <ul className="space-y-1 rounded-xl border border-border bg-page/60 p-3 text-xs text-muted">
-                        {data.photos.map((file, index) => (
-                            <li key={`${file.name}-${index}`} className="truncate">
-                                Foto {index + 1}: {file.name} · {formatFileSize(file.size)}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                <Field
-                    label={`Video aktivitas${selectedEvent?.variant === 'school' ? ' (wajib)' : ''} (MP4, MOV, atau WEBM; maks. 50 MB per video)`}
-                    error={errors.videos ?? errors['videos.0']}
-                >
-                    <Input
-                        ref={videosInputRef}
-                        multiple
-                        required={selectedEvent?.variant === 'school'}
-                        type="file"
-                        accept="video/mp4,video/quicktime,video/webm"
-                        onChange={(e) => setData('videos', Array.from(e.target.files ?? []))}
-                    />
-                </Field>
-                {data.videos.length > 0 && (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-page/60 p-3 text-xs text-muted">
-                        <ul className="space-y-1">
-                            {data.videos.map((file, index) => (
-                                <li key={`${file.name}-${index}`} className="inline-flex items-center gap-2">
-                                    <Video className="h-4 w-4 shrink-0" />
-                                    {file.name} · {formatFileSize(file.size)}
-                                </li>
-                            ))}
-                        </ul>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                setData('videos', []);
-                                if (videosInputRef?.current) {
-                                    videosInputRef.current.value = '';
-                                }
-                            }}
-                        >
-                            Hapus Video
-                        </Button>
-                    </div>
-                )}
-                {totalUploadBytes > 0 && (
-                    <p className={uploadTooLarge ? 'text-sm font-medium text-danger' : 'text-xs text-muted'}>
-                        Total file: {formatFileSize(totalUploadBytes)} · maks. 120 MB per pengiriman.
-                        {uploadTooLarge ? ' Kurangi jumlah atau ukuran video.' : ''}
-                    </p>
-                )}
-                {events.length === 0 && (
-                    <p className="text-sm text-warning">
-                        Belum ada event aktif yang ditugaskan kepada Anda.
-                    </p>
-                )}
-            </Section>
         </div>
     );
 }

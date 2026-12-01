@@ -106,38 +106,31 @@ class MrvController extends Controller
     public function create(Request $request, LotStockService $lotStock): Response
     {
         $today = today();
-        $events = $this->availableEvents($request->user())
-            ->whereNotNull('fjp_id')
-            ->where('status', '!=', EventStatus::CANCELLED->value)
-            ->with([
-                'brand:id,name,code',
-                'venue:id,name,city',
-                'teamMembers.user:id,name',
-            ])
-            ->orderBy('event_date')
-            ->get(['id', 'event_name', 'event_date', 'brand_id', 'venue_id', 'fjp_id'])
-            ->map(fn (Event $event) => [
-                'id' => $event->id,
-                'name' => $event->event_name,
-                'date' => $event->event_date?->toDateString(),
-                'brand' => $event->brand?->name,
-                'brand_code' => $event->brand?->code,
-                'venue' => $event->venue?->name,
-                'city' => $event->venue?->city,
-                'members' => $event->teamMembers
-                    ->filter(fn ($member) => $member->user !== null)
-                    ->map(fn ($member) => [
-                        'id' => $member->user_id,
-                        'name' => $member->user->name,
-                    ])
-                    ->values(),
-            ]);
-        $requestedEventId = $request->integer('event');
+        $scheduledFjpVenues = $request->user()->activeRoleSlug() === RoleSlug::WAREHOUSE->value
+            || $request->user()->hasFullAccess()
+            ? $this->upcomingConfirmedFjpVenues()
+            : collect();
+        $requestedVenueFjpId = $request->integer('fjp_venue');
+        $initialVenueFjpId = $scheduledFjpVenues->contains('id', $requestedVenueFjpId)
+            ? $requestedVenueFjpId
+            : null;
+        $initialScheduledVenue = $scheduledFjpVenues->firstWhere('id', $initialVenueFjpId);
+        $initialTeamVenues = $initialScheduledVenue === null
+            ? collect()
+            : ($initialScheduledVenue['team_group_id'] === null
+                ? collect([$initialScheduledVenue])
+                : $scheduledFjpVenues->filter(fn (array $venue): bool => (
+                    $venue['team_group_id'] === $initialScheduledVenue['team_group_id']
+                    && $venue['date'] === $initialScheduledVenue['date']
+                    && $venue['brand_code'] === $initialScheduledVenue['brand_code']
+                ))->values());
 
         return Inertia::render('Warehouse/Mrv/Form', [
             'activityDate' => $today->toDateString(),
-            'events' => $events,
-            'initialEventId' => $events->contains('id', $requestedEventId) ? $requestedEventId : null,
+            'scheduledFjpVenues' => $scheduledFjpVenues,
+            'initialVenueFjpId' => $initialVenueFjpId,
+            'initialVenueNames' => $initialTeamVenues->pluck('venue_name')->all(),
+            'initialVenueFjpIds' => $initialTeamVenues->pluck('id')->all(),
             'defaultMrvNumber' => StockRequest::generateNumber(),
             'defaultWeek' => 'Minggu '.$today->isoWeek,
             'products' => Product::where('is_active', true)
@@ -165,6 +158,90 @@ class MrvController extends Controller
                 ->orderBy('name')
                 ->get(['id', 'name']),
         ]);
+    }
+
+    /**
+     * @return Collection<int, array{
+     *     id: int,
+     *     venue_name: string,
+     *     date: string|null,
+     *     brand: string|null,
+     *     brand_code: string|null,
+     *     type: string,
+     *     fjp_number: string|null,
+     *     team_group_id: string|null,
+     *     team_group_label: string|null
+     * }>
+     */
+    private function upcomingConfirmedFjpVenues(): Collection
+    {
+        return Fjp::query()
+            ->with([
+                'brand:id,name,code',
+                'venue:id,name',
+                'events.teamMembers',
+            ])
+            ->where('status', Fjp::STATUS_CONFIRM)
+            ->whereDate('event_date', '>=', today())
+            ->orderBy('event_date')
+            ->orderBy('start_time')
+            ->orderBy('id')
+            ->get([
+                'id',
+                'fjp_number',
+                'event_name',
+                'school_name',
+                'is_non_regular',
+                'brand_id',
+                'venue_id',
+                'event_date',
+                'team_group_id',
+                'team_group_label',
+            ])
+            ->map(fn (Fjp $fjp): array => [
+                'id' => (int) $fjp->id,
+                'venue_name' => $fjp->venue?->name
+                    ?? ($fjp->is_non_regular ? $fjp->event_name : ($fjp->school_name ?: $fjp->event_name)),
+                'date' => $fjp->event_date?->toDateString(),
+                'brand' => $fjp->brand?->name,
+                'brand_code' => $fjp->brand?->code,
+                'type' => $fjp->is_non_regular ? 'Non-reguler' : 'Reguler',
+                'fjp_number' => $fjp->fjp_number,
+                'team_group_id' => $this->scheduledFjpTeamGroupId($fjp),
+                'team_group_label' => $fjp->team_group_label,
+            ])
+            ->values();
+    }
+
+    private function scheduledFjpTeamGroupId(Fjp $fjp): ?string
+    {
+        $event = $fjp->events->first(
+            fn (Event $event): bool => $event->status !== EventStatus::CANCELLED,
+        );
+        $date = $fjp->event_date?->toDateString() ?? 'no-date';
+
+        if ($event?->team_group_id !== null) {
+            return $date.'|group:'.$event->team_group_id;
+        }
+
+        if ($event) {
+            $members = $event->teamMembers
+                ->map(fn ($member): string => implode(':', [
+                    $member->user_id ? 'user' : 'personnel',
+                    $member->user_id ?? $member->personnel_id ?? 0,
+                    $member->position ?? '',
+                ]))
+                ->sort()
+                ->implode('|');
+
+            if ($members !== '') {
+                return $date.'|'.$members;
+            }
+        }
+
+        return $fjp->team_group_id === null
+            ? null
+            : $date.'|group:'.$fjp->team_group_id;
     }
 
     public function createBulk(Request $request, LotStockService $lotStock): Response

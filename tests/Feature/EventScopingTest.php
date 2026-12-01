@@ -53,30 +53,14 @@ class EventScopingTest extends TestCase
             ->assertOk();
     }
 
-    public function test_kitchen_index_only_lists_requests_for_accessible_events(): void
+    public function test_kitchen_index_redirects_to_dashboard_instead_of_showing_request_list(): void
     {
         $this->seedWorkspaceData();
         $team = User::where('email', 'team@indosakti.com')->firstOrFail();
 
-        $ownKitchen = KitchenRequest::whereHas(
-            'event.teamMembers',
-            fn ($query) => $query->where('user_id', $team->id),
-        )->firstOrFail();
-
-        $foreignEvent = $this->createForeignEvent();
-        $foreignKitchen = $foreignEvent->kitchenRequest()->create([
-            'jug_quantity' => 9,
-            'status' => KitchenStatus::PENDING,
-        ]);
-
         $this->actingAs($team)
             ->get(route('kitchen.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Kitchen/Index')
-                ->where('requests.data', fn ($data) => collect($data)->pluck('id')->all() === [$ownKitchen->id]));
-
-        $this->assertNotSame($foreignKitchen->id, $ownKitchen->id);
+            ->assertRedirect(route('dashboard'));
     }
 
     // ------------------------------------------------------------------

@@ -28,7 +28,8 @@ class VenueController extends Controller
                 'events' => fn (Builder $query) => $query->whereDate('event_date', $selectedDate),
             ])
             ->where(fn (Builder $query) => $query
-                ->whereHas('fjps', fn (Builder $fjps) => $fjps->whereDate('event_date', $selectedDate))
+                ->whereDate('venues.event_date', $selectedDate)
+                ->orWhereHas('fjps', fn (Builder $fjps) => $fjps->whereDate('event_date', $selectedDate))
                 ->orWhereHas('events', fn (Builder $events) => $events->whereDate('event_date', $selectedDate)))
             ->orderByRaw('case when status = ? then 0 else 1 end', [VenueStatus::PENDING->value])
             ->orderBy('name')
@@ -70,6 +71,7 @@ class VenueController extends Controller
             'province' => ['nullable', 'string', 'max:100'],
             'contact_name' => ['nullable', 'string', 'max:100'],
             'contact_phone' => ['nullable', 'string', 'max:30'],
+            'event_date' => ['required', 'date_format:Y-m-d'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);

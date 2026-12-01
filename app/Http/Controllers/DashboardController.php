@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\EventStatus;
+use App\Enums\KitchenStatus;
 use App\Enums\MrvStatus;
 use App\Enums\ReportStatus;
 use App\Models\Brand;
@@ -13,12 +14,14 @@ use App\Models\KitchenRequest;
 use App\Models\PermitRequest;
 use App\Models\Product;
 use App\Models\QuarterlyTarget;
+use App\Models\QuarterlyTargetRule;
 use App\Models\StockRequest;
+use App\Models\User;
 use App\Services\QuarterlyTargetMetrics;
 use App\Support\BrandContext;
-use App\Support\EventGrouping;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -36,6 +39,7 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard', [
             'role' => $role,
+            'fjpBasedStats' => $user->hasPermission('fjp.view'),
             'filters' => [
                 'brand_id' => $brandId,
                 'date_from' => $dateFrom,
@@ -47,10 +51,12 @@ class DashboardController extends Controller
                 ->get(['id', 'name']),
             'stats' => $this->statsForRole($user, $role, $brandId, $dateFrom, $dateTo),
             'quarterly' => $this->quarterlyTargets($brandId, $quarterlyTargetMetrics),
-            'upcomingGroups' => $this->upcomingGroups($user, $role, $brandId, $dateFrom, $dateTo),
+            'picAssignedRegularFjpGroups' => $role === 'team'
+                ? $this->picAssignedRegularFjpGroups($user, $brandId, $dateFrom, $dateTo)
+                : [],
             'trend' => $this->monthlyTrend($user, $role, $brandId),
             // FJP student figures are scoped by fjp.view; roles without that
-            // permission (team, kitchen, warehouse, admin_event) get no data.
+            // permission do not receive the comparison.
             'schoolComparison' => $user->hasPermission('fjp.view') ? $this->schoolComparison($brandId) : [],
         ]);
     }
@@ -62,16 +68,14 @@ class DashboardController extends Controller
     ];
 
     /**
-     * Events scheduled vs completed per month for the last 6 months,
-     * scoped the same way as the role's stat cards.
+     * Show the same source used by the role's event KPI cards over six months.
      */
-    private function monthlyTrend($user, ?string $role, ?int $brandId = null): array
+    private function monthlyTrend(User $user, ?string $role, ?int $brandId = null): array
     {
-        $query = Event::query();
+        $usesFjp = $user->hasPermission('fjp.view');
+        $query = $usesFjp ? Fjp::query() : Event::query();
 
-        if ($role === 'pic') {
-            $query->where('pic_id', $user->id);
-        } elseif ($role === 'team') {
+        if ($role === 'team') {
             $query->whereHas('teamMembers', fn ($q) => $q->where('user_id', $user->id));
         }
 
@@ -79,22 +83,29 @@ class DashboardController extends Controller
             $query->where('brand_id', $brandId);
         }
 
-        $events = (clone $query)
+        $scheduledRecords = (clone $query)
             ->whereDate('event_date', '>=', now()->subMonths(5)->startOfMonth())
+            ->whereNotIn(
+                'status',
+                $usesFjp
+                    ? [Fjp::STATUS_CANCEL, 'rejected', 'cancelled']
+                    : [EventStatus::CANCELLED],
+            )
             ->get(['event_date', 'status']);
+        $completedStatus = $usesFjp ? Fjp::STATUS_DONE : EventStatus::COMPLETED;
 
         return collect(range(5, 0))
             ->map(fn ($i) => now()->subMonths($i))
-            ->map(function ($month) use ($events) {
-                $inMonth = $events->filter(
-                    fn (Event $event) => $event->event_date?->isSameMonth($month) ?? false,
+            ->map(function ($month) use ($scheduledRecords, $completedStatus) {
+                $inMonth = $scheduledRecords->filter(
+                    fn ($event) => $event->event_date?->isSameMonth($month) ?? false,
                 );
 
                 return [
                     'month' => self::MONTH_LABELS[(int) $month->format('n')].' '.$month->format('y'),
                     'total' => $inMonth->count(),
                     'completed' => $inMonth->filter(
-                        fn (Event $event) => $event->status === EventStatus::COMPLETED,
+                        fn ($event) => $event->status === $completedStatus,
                     )->count(),
                 ];
             })
@@ -102,7 +113,7 @@ class DashboardController extends Controller
             ->all();
     }
 
-    private function statsForRole($user, ?string $role, ?int $brandId = null, ?string $dateFrom = null, ?string $dateTo = null): array
+    private function statsForRole(User $user, ?string $role, ?int $brandId = null, ?string $dateFrom = null, ?string $dateTo = null): array
     {
         $eventQuery = Event::query();
         $reportQuery = EventReport::query();
@@ -131,14 +142,27 @@ class DashboardController extends Controller
             $reportQuery->whereIn('event_id', (clone $eventQuery)->select('events.id'));
         }
 
-        $base = [
-            'total_events' => (clone $eventQuery)->count(),
-            'active_events' => (clone $eventQuery)->whereIn('status', [EventStatus::READY, EventStatus::ONGOING])->count(),
-            'upcoming_events' => (clone $eventQuery)->whereDate('event_date', '>=', now())->count(),
-            'completed_events' => (clone $eventQuery)->where('status', EventStatus::COMPLETED)->count(),
-            'pending_reports' => (clone $reportQuery)->where('status', ReportStatus::SUBMITTED)->count(),
-            'events_revision' => (clone $reportQuery)->where('status', ReportStatus::REVISION)->count(),
-        ];
+        $reportStats = $user->hasPermission('reports.view')
+            ? [
+                'pending_reports' => (clone $reportQuery)->where('status', ReportStatus::SUBMITTED)->count(),
+                'events_revision' => (clone $reportQuery)->where('status', ReportStatus::REVISION)->count(),
+            ]
+            : [];
+
+        $base = $user->hasPermission('fjp.view')
+            ? array_merge(
+                $this->fjpDashboardStats($brandId, $dateFrom, $dateTo),
+                $reportStats,
+            )
+            : array_merge([
+                'total_events' => (clone $eventQuery)->count(),
+                'active_events' => (clone $eventQuery)->whereIn('status', [EventStatus::READY, EventStatus::ONGOING])->count(),
+                'upcoming_events' => (clone $eventQuery)
+                    ->whereDate('event_date', '>=', now())
+                    ->whereNotIn('status', [EventStatus::CANCELLED, EventStatus::COMPLETED])
+                    ->count(),
+                'completed_events' => (clone $eventQuery)->where('status', EventStatus::COMPLETED)->count(),
+            ], $reportStats);
 
         $roleStats = match ($role) {
             // Team and Admin per Event only receive the scoped event/report
@@ -146,15 +170,15 @@ class DashboardController extends Controller
             // outside their permissions (§6: dashboard follows scope).
             'team', 'admin_event' => [],
             'warehouse' => [
-                'total_sku' => Product::count(),
-                'low_stock' => Product::query()->whereHas('inventory', fn ($q) => $q->whereColumn('qty_on_hand', '<=', 'products.minimum_stock'))->count(),
+                ...$this->warehouseStats(),
                 'pending_requests' => StockRequest::query()->where('status', MrvStatus::PENDING)->count(),
             ],
             'kitchen' => [
-                'pending' => KitchenRequest::query()->where('status', 'pending')->count(),
-                'preparing' => KitchenRequest::query()->where('status', 'preparing')->count(),
-                'ready' => KitchenRequest::query()->where('status', 'ready')->count(),
-                'dispatched' => KitchenRequest::query()->where('status', 'dispatched')->count(),
+                'pending' => KitchenRequest::query()->where('status', KitchenStatus::PENDING)->count(),
+                'kitchen_confirmed' => KitchenRequest::query()->where('status', KitchenStatus::CONFIRMED)->count(),
+                'preparing' => KitchenRequest::query()->where('status', KitchenStatus::PREPARING)->count(),
+                'ready' => KitchenRequest::query()->where('status', KitchenStatus::READY)->count(),
+                'dispatched' => KitchenRequest::query()->where('status', KitchenStatus::DISPATCHED)->count(),
             ],
             'permitter' => [
                 'pending_permits' => PermitRequest::query()->whereIn('status', ['submitted', 'pending'])->count(),
@@ -168,37 +192,206 @@ class DashboardController extends Controller
             ],
         };
 
+        if (! $user->hasPermission('permits.view')) {
+            unset($roleStats['pending_permits'], $roleStats['approved_permits']);
+        }
+
         return array_merge($base, $roleStats);
+    }
+
+    /**
+     * Keep warehouse summary counts identical to the inventory list's stockStatus rules.
+     *
+     * @return array{total_sku: int, low_stock: int, out_of_stock: int}
+     */
+    private function warehouseStats(): array
+    {
+        $products = Product::query()
+            ->with('inventory')
+            ->get(['id', 'minimum_stock']);
+
+        return [
+            'total_sku' => $products->count(),
+            'low_stock' => $products->count(
+                fn (Product $product): bool => $product->stockStatus() === 'low_stock',
+            ),
+            'out_of_stock' => $products->count(
+                fn (Product $product): bool => $product->stockStatus() === 'out_of_stock',
+            ),
+        ];
+    }
+
+    private function fjpDashboardStats(?int $brandId, ?string $dateFrom, ?string $dateTo): array
+    {
+        $query = Fjp::query();
+
+        if ($brandId) {
+            $query->where('brand_id', $brandId);
+        }
+
+        if ($dateFrom) {
+            $query->whereDate('event_date', '>=', $dateFrom);
+        }
+
+        if ($dateTo) {
+            $query->whereDate('event_date', '<=', $dateTo);
+        }
+
+        $planStatuses = [Fjp::STATUS_PLAN, 'draft', 'submitted', 'pending'];
+        $confirmStatuses = [Fjp::STATUS_CONFIRM, 'approved'];
+        $upcomingStatuses = [
+            ...$planStatuses,
+            ...$confirmStatuses,
+            Fjp::STATUS_RESCHEDULE,
+        ];
+
+        $counts = (clone $query)
+            ->selectRaw('COUNT(*) as total_events')
+            ->selectRaw(
+                'COUNT(CASE WHEN status IN (?, ?) THEN 1 END) as active_events',
+                $confirmStatuses,
+            )
+            ->selectRaw(
+                'COUNT(CASE WHEN event_date >= ? AND status IN (?, ?, ?, ?, ?, ?, ?) THEN 1 END) as upcoming_events',
+                [today()->toDateString(), ...$upcomingStatuses],
+            )
+            ->selectRaw(
+                'COUNT(CASE WHEN status = ? THEN 1 END) as completed_events',
+                [Fjp::STATUS_DONE],
+            )
+            ->selectRaw(
+                'COUNT(CASE WHEN status IN (?, ?, ?, ?) THEN 1 END) as fjp_plan',
+                $planStatuses,
+            )
+            ->first();
+
+        $teamPending = (clone $query)
+            ->where('is_non_regular', false)
+            ->whereIn('status', $confirmStatuses)
+            ->where(function (Builder $query): void {
+                $query->whereNull('pic_team_leader_name')
+                    ->orWhereRaw("TRIM(pic_team_leader_name) = ''")
+                    ->orWhereNull('pic_spg_name')
+                    ->orWhereRaw("TRIM(pic_spg_name) = ''");
+            })
+            ->count();
+
+        return [
+            'total_events' => (int) $counts->total_events,
+            'active_events' => (int) $counts->active_events,
+            'upcoming_events' => (int) $counts->upcoming_events,
+            'completed_events' => (int) $counts->completed_events,
+            'fjp_plan' => (int) $counts->fjp_plan,
+            'fjp_team_pending' => $teamPending,
+        ];
     }
 
     private function quarterlyTargets(?int $brandId, QuarterlyTargetMetrics $metrics): array
     {
         $year = now()->year;
-        $quarter = (int) ceil(now()->month / 3);
-        $start = Carbon::create($year, ($quarter - 1) * 3 + 1, 1)->startOfDay();
-        $end = (clone $start)->addMonths(3)->subSecond();
-        $actualByBrand = $metrics->issuedTotalsByBrand($start, $end);
+        $allBrands = DB::table('brands')
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'quarterly_target_cups']);
+        $brands = $brandId
+            ? $allBrands->where('id', $brandId)->values()
+            : $allBrands;
+        $allBrandIds = $allBrands->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $brandIds = $brands->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $startMonthsByBrand = $metrics->startMonthsByBrand($year, $allBrandIds);
+        $manualRulesByBrand = $metrics->rulesByBrandYear($year, $allBrandIds);
+        $manualRangesByBrand = [];
+        $legacyQuartersByBrand = [];
+        $activeRulesByBrand = [];
+
+        foreach ($allBrands as $brand) {
+            $brandId = (int) $brand->id;
+            $brandRules = $manualRulesByBrand->get($brandId, collect());
+
+            if ($brandRules->isNotEmpty()) {
+                $activeRule = $brandRules->first(
+                    fn (QuarterlyTargetRule $rule): bool => $rule->start_date->toDateString() <= today()->toDateString()
+                        && $rule->end_date->toDateString() >= today()->toDateString(),
+                );
+                $activeRulesByBrand[$brandId] = $activeRule;
+
+                if ($activeRule) {
+                    $manualRangesByBrand[$brandId] = [
+                        'start_date' => $activeRule->start_date->toDateString(),
+                        'end_date' => $activeRule->end_date->toDateString(),
+                    ];
+                }
+
+                continue;
+            }
+
+            if (in_array($brandId, $brandIds, true)) {
+                $legacyQuartersByBrand[$brandId] = $metrics->quarterForMonth(
+                    now()->month,
+                    $startMonthsByBrand[$brandId],
+                );
+            }
+        }
+
+        $legacyActualByBrand = $metrics->completedTotalsByBrandForQuarters(
+            $year,
+            $legacyQuartersByBrand,
+            $startMonthsByBrand,
+        );
+        $manualActualByBrand = $metrics->completedTotalsByBrandForDateRanges($manualRangesByBrand);
         $targets = QuarterlyTarget::query()
             ->where('year', $year)
-            ->where('quarter', $quarter)
-            ->whereNotNull('brand_id')
-            ->get(['brand_id', 'target_cups', 'target_shifts'])
-            ->keyBy('brand_id');
+            ->whereIn('brand_id', $brandIds)
+            ->get()
+            ->groupBy('brand_id');
 
-        return DB::table('brands')
-            ->where('is_active', true)
-            ->when($brandId, fn ($q) => $q->where('id', $brandId))
-            ->orderBy('name')
-            ->get(['id', 'name', 'quarterly_target_cups'])
-            ->map(function ($brand) use ($targets, $actualByBrand) {
-                $configured = $targets->get($brand->id);
-                $target = (int) ($configured?->target_cups ?? $brand->quarterly_target_cups ?? 0);
-                $targetShifts = (int) ($configured?->target_shifts ?? 0);
-                $actual = (int) ($actualByBrand[$brand->id]['cups'] ?? 0);
-                $actualShifts = (int) ($actualByBrand[$brand->id]['shifts'] ?? 0);
+        return $brands
+            ->map(function ($brand) use ($targets, $legacyActualByBrand, $manualActualByBrand, $activeRulesByBrand, $manualRulesByBrand, $startMonthsByBrand, $metrics) {
+                $brandId = (int) $brand->id;
+                $brandRules = $manualRulesByBrand->get($brandId, collect());
+                $hasManualRules = $brandRules->isNotEmpty();
+                $activeRule = $activeRulesByBrand[$brandId] ?? null;
+
+                if ($hasManualRules) {
+                    $quarter = $activeRule
+                        ? $brandRules->search(fn (QuarterlyTargetRule $rule): bool => $rule->is($activeRule)) + 1
+                        : null;
+                    $periodStartDate = $activeRule?->start_date?->toDateString();
+                    $periodEndDate = $activeRule?->end_date?->toDateString();
+                    $periodStartMonth = $activeRule?->start_date?->month;
+                    $periodEndMonth = $activeRule?->end_date?->month;
+                    $periodLabel = $activeRule?->name ?? 'Tidak ada aturan kuartal aktif';
+                    $target = (int) ($activeRule?->target_cups ?? 0);
+                    $targetShifts = (int) ($activeRule?->target_shifts ?? 0);
+                    $actual = (int) ($manualActualByBrand[$brandId]['cups'] ?? 0);
+                    $actualShifts = (int) ($manualActualByBrand[$brandId]['shifts'] ?? 0);
+                } else {
+                    $quarter = $metrics->quarterForMonth(
+                        now()->month,
+                        $startMonthsByBrand[$brandId],
+                    );
+                    [$periodStartMonth, $periodEndMonth] = $metrics->monthRangeForQuarter(
+                        $quarter,
+                        $startMonthsByBrand[$brandId],
+                    );
+                    $periodStartDate = null;
+                    $periodEndDate = null;
+                    $periodLabel = "Q{$quarter}";
+                    $configured = $targets->get($brandId)?->firstWhere('quarter', $quarter);
+                    $target = (int) ($configured?->target_cups ?? $brand->quarterly_target_cups ?? 0);
+                    $targetShifts = (int) ($configured?->target_shifts ?? 0);
+                    $actual = (int) ($legacyActualByBrand[$brandId]['cups'] ?? 0);
+                    $actualShifts = (int) ($legacyActualByBrand[$brandId]['shifts'] ?? 0);
+                }
 
                 return [
                     'brand' => $brand->name,
+                    'quarter' => $quarter,
+                    'period_label' => $periodLabel,
+                    'period_start_date' => $periodStartDate,
+                    'period_end_date' => $periodEndDate,
+                    'period_start_month' => $periodStartMonth,
+                    'period_end_month' => $periodEndMonth,
                     'actual' => $actual,
                     'target' => $target,
                     'percentage' => $target > 0 ? round(($actual / $target) * 100, 1) : 0.0,
@@ -212,20 +405,51 @@ class DashboardController extends Controller
             ->all();
     }
 
-    private function upcomingGroups($user, ?string $role, ?int $brandId = null, ?string $dateFrom = null, ?string $dateTo = null): array
+    /**
+     * @return array<int, array{
+     *     id: int,
+     *     team_group_label: string|null,
+     *     event_date: string|null,
+     *     team_leader_name: string,
+     *     spg_name: string,
+     *     schools: array<int, array{
+     *         id: int,
+     *         fjp_number: string,
+     *         event_name: string,
+     *         brand: string|null,
+     *         venue: string|null,
+     *         city: string|null,
+     *         start_time: string|null,
+     *         end_time: string|null
+     *     }>
+     * }>
+     */
+    private function picAssignedRegularFjpGroups(User $user, ?int $brandId, ?string $dateFrom, ?string $dateTo): array
     {
-        $query = Event::query()
-            ->with(['brand:id,name', 'eventType:id,name,requires_school', 'venue:id,name,city,is_school'])
-            ->orderBy('event_date');
+        $teamGroupLabel = $this->teamGroupLabelForUser($user);
 
-        if ($dateFrom || $dateTo) {
-            if ($dateFrom) {
-                $query->whereDate('event_date', '>=', $dateFrom);
-            }
-            if ($dateTo) {
-                $query->whereDate('event_date', '<=', $dateTo);
-            }
-        } else {
+        if ($teamGroupLabel === null) {
+            return [];
+        }
+
+        $query = Fjp::query()
+            ->with(['brand:id,name', 'venue:id,name,city'])
+            ->where('is_non_regular', false)
+            ->where('status', Fjp::STATUS_CONFIRM)
+            ->where('team_group_label', $teamGroupLabel)
+            ->orderBy('event_date')
+            ->orderBy('start_time')
+            ->orderBy('id');
+
+        if ($dateFrom) {
+            $query->whereDate('event_date', '>=', $dateFrom);
+        }
+
+        if ($dateTo) {
+            $query->whereDate('event_date', '<=', $dateTo);
+        }
+
+        if (! $dateFrom && ! $dateTo) {
             $query->whereDate('event_date', '>=', now());
         }
 
@@ -233,32 +457,102 @@ class DashboardController extends Controller
             $query->where('brand_id', $brandId);
         }
 
-        if ($role === 'pic') {
-            $query->where('pic_id', $user->id);
+        $assignedQuery = (clone $query)
+            ->whereNotNull('pic_team_leader_name')
+            ->where('pic_team_leader_name', '!=', '')
+            ->whereNotNull('pic_spg_name')
+            ->where('pic_spg_name', '!=', '');
+        $assignedTeamGroupIds = (clone $assignedQuery)
+            ->whereNotNull('team_group_id')
+            ->distinct()
+            ->pluck('team_group_id');
+        $assignedIndividualFjpIds = (clone $assignedQuery)
+            ->whereNull('team_group_id')
+            ->pluck('id');
+
+        if ($assignedTeamGroupIds->isEmpty() && $assignedIndividualFjpIds->isEmpty()) {
+            return [];
         }
 
-        if ($role === 'team') {
-            $query->whereHas('teamMembers', fn ($q) => $q->where('user_id', $user->id));
+        $fjps = $query
+            ->where(function (Builder $query) use ($assignedTeamGroupIds, $assignedIndividualFjpIds): void {
+                $query->whereIn('team_group_id', $assignedTeamGroupIds)
+                    ->orWhereIn('id', $assignedIndividualFjpIds);
+            })
+            ->get([
+                'id',
+                'fjp_number',
+                'event_name',
+                'school_name',
+                'brand_id',
+                'venue_id',
+                'team_group_id',
+                'team_group_label',
+                'city',
+                'event_date',
+                'start_time',
+                'end_time',
+                'pic_team_leader_name',
+                'pic_spg_name',
+            ]);
+
+        return $fjps
+            ->groupBy(fn (Fjp $fjp): string => $fjp->team_group_id !== null
+                ? ($fjp->event_date?->toDateString() ?? '').'|'.$fjp->team_group_id
+                : 'fjp:'.$fjp->id)
+            ->map(function (Collection $schools): array {
+                $first = $schools->first();
+                $assignedFjp = $schools->first(
+                    fn (Fjp $fjp): bool => filled($fjp->pic_team_leader_name)
+                        && filled($fjp->pic_spg_name),
+                );
+
+                return [
+                    'id' => (int) $first->id,
+                    'team_group_label' => $first->team_group_label,
+                    'event_date' => $first->event_date?->toDateString(),
+                    'team_leader_name' => $assignedFjp->pic_team_leader_name,
+                    'spg_name' => $assignedFjp->pic_spg_name,
+                    'schools' => $schools
+                        ->map(fn (Fjp $fjp): array => [
+                            'id' => (int) $fjp->id,
+                            'fjp_number' => $fjp->fjp_number,
+                            'event_name' => $fjp->school_name ?: $fjp->event_name,
+                            'brand' => $fjp->brand?->name,
+                            'venue' => $fjp->venue?->name,
+                            'city' => $fjp->city ?: $fjp->venue?->city,
+                            'start_time' => $fjp->start_time !== null
+                                ? substr((string) $fjp->start_time, 0, 5)
+                                : null,
+                            'end_time' => $fjp->end_time !== null
+                                ? substr((string) $fjp->end_time, 0, 5)
+                                : null,
+                        ])
+                        ->values()
+                        ->all(),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    private function teamGroupLabelForUser(User $user): ?string
+    {
+        $emailPrefix = explode('@', $user->email, 2)[0];
+
+        foreach ([$emailPrefix, $user->name] as $identity) {
+            if (preg_match('/^(?:tim|team)\s*#?\s*(\d+)$/i', trim($identity), $matches) !== 1) {
+                continue;
+            }
+
+            $teamNumber = (int) $matches[1];
+
+            if ($teamNumber > 0) {
+                return "Tim {$teamNumber}";
+            }
         }
 
-        $rows = $query->get()->map(fn (Event $event) => [
-            'id' => $event->id,
-            'event_name' => $event->event_name,
-            'brand' => $event->brand?->name,
-            'brand_id' => $event->brand_id,
-            'brand_name' => $event->brand?->name,
-            'event_type' => $event->eventType?->name,
-            'event_type_id' => $event->event_type_id,
-            'event_type_name' => $event->eventType?->name,
-            'requires_school' => (bool) $event->eventType?->requires_school,
-            'venue' => $event->venue?->name,
-            'venue_city' => $event->venue?->city,
-            'event_date' => $event->event_date?->toDateString(),
-            'status' => $event->status->value,
-            'status_label' => $event->status->label(),
-        ]);
-
-        return EventGrouping::group($rows);
+        return null;
     }
 
     private function schoolComparison(?int $brandId = null): array

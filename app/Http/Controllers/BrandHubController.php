@@ -9,11 +9,11 @@ use App\Models\EventReport;
 use App\Models\Fjp;
 use App\Models\Product;
 use App\Models\QuarterlyTarget;
+use App\Models\QuarterlyTargetRule;
 use App\Services\QuarterlyTargetMetrics;
 use App\Support\EventAccess;
 use App\Support\EventGrouping;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -116,16 +116,79 @@ class BrandHubController extends Controller
     }
 
     /**
-     * @return array{cups: int, target_cups: int, cups_percentage: float, shifts: int, target_shifts: int, shift_percentage: float}
+     * @return array{quarter: int|null, period_label: string, period_start_date: string|null, period_end_date: string|null, period_start_month: int|null, period_end_month: int|null, cups: int, target_cups: int, cups_percentage: float, shifts: int, target_shifts: int, shift_percentage: float}
      */
     private function quarterlyTarget(Brand $brand, QuarterlyTargetMetrics $metrics): array
     {
         $year = now()->year;
-        $quarter = (int) ceil(now()->month / 3);
-        $start = Carbon::create($year, ($quarter - 1) * 3 + 1, 1)->startOfDay();
-        $end = (clone $start)->addMonths(3)->subSecond();
+        $brandIds = Brand::query()
+            ->where('is_active', true)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+        $manualRulesByBrand = $metrics->rulesByBrandYear($year, $brandIds);
+        $manualRules = $manualRulesByBrand->get($brand->id, collect());
 
-        $actual = $metrics->issuedTotalsByBrand($start, $end)[$brand->id] ?? ['cups' => 0, 'shifts' => 0];
+        if ($manualRules->isNotEmpty()) {
+            $activeRule = $manualRules->first(
+                fn (QuarterlyTargetRule $rule): bool => $rule->start_date->toDateString() <= today()->toDateString()
+                    && $rule->end_date->toDateString() >= today()->toDateString(),
+            );
+            $dateRangesByRule = [];
+
+            foreach ($manualRulesByBrand as $rules) {
+                foreach ($rules as $rule) {
+                    if (
+                        $rule->start_date->toDateString() > today()->toDateString()
+                        || $rule->end_date->toDateString() < today()->toDateString()
+                    ) {
+                        continue;
+                    }
+
+                    $dateRangesByRule[$rule->id] = [
+                        'brand_id' => (int) $rule->brand_id,
+                        'start_date' => $rule->start_date->toDateString(),
+                        'end_date' => $rule->end_date->toDateString(),
+                    ];
+                }
+            }
+
+            $actualsByRule = $metrics->completedTotalsByPeriods($dateRangesByRule);
+            $actual = $activeRule
+                ? ($actualsByRule[$activeRule->id] ?? ['cups' => 0, 'shifts' => 0])
+                : ['cups' => 0, 'shifts' => 0];
+            $targetCups = (int) ($activeRule?->target_cups ?? 0);
+            $targetShifts = (int) ($activeRule?->target_shifts ?? 0);
+            $cups = (int) ($actual['cups'] ?? 0);
+            $shifts = (int) ($actual['shifts'] ?? 0);
+
+            return [
+                'quarter' => $activeRule
+                    ? $manualRules->search(fn (QuarterlyTargetRule $rule): bool => $rule->is($activeRule)) + 1
+                    : null,
+                'period_label' => $activeRule?->name ?? 'Tidak ada aturan kuartal aktif',
+                'period_start_date' => $activeRule?->start_date?->toDateString(),
+                'period_end_date' => $activeRule?->end_date?->toDateString(),
+                'period_start_month' => $activeRule?->start_date?->month,
+                'period_end_month' => $activeRule?->end_date?->month,
+                'cups' => $cups,
+                'target_cups' => $targetCups,
+                'cups_percentage' => $targetCups > 0 ? round(($cups / $targetCups) * 100, 1) : 0.0,
+                'shifts' => $shifts,
+                'target_shifts' => $targetShifts,
+                'shift_percentage' => $targetShifts > 0 ? round(($shifts / $targetShifts) * 100, 1) : 0.0,
+            ];
+        }
+
+        $startMonthsByBrand = $metrics->startMonthsByBrand($year, [$brand->id]);
+        $startMonths = $startMonthsByBrand[$brand->id];
+        $quarter = $metrics->quarterForMonth(now()->month, $startMonths);
+        [$periodStartMonth, $periodEndMonth] = $metrics->monthRangeForQuarter($quarter, $startMonths);
+        $actual = $metrics->completedTotalsByBrandForQuarters(
+            $year,
+            [$brand->id => $quarter],
+            $startMonthsByBrand,
+        )[$brand->id] ?? ['cups' => 0, 'shifts' => 0];
         $configured = QuarterlyTarget::query()
             ->where('year', $year)
             ->where('quarter', $quarter)
@@ -138,6 +201,12 @@ class BrandHubController extends Controller
         $shifts = (int) ($actual['shifts'] ?? 0);
 
         return [
+            'quarter' => $quarter,
+            'period_label' => "Q{$quarter}",
+            'period_start_date' => null,
+            'period_end_date' => null,
+            'period_start_month' => $periodStartMonth,
+            'period_end_month' => $periodEndMonth,
             'cups' => $cups,
             'target_cups' => $targetCups,
             'cups_percentage' => $targetCups > 0 ? round(($cups / $targetCups) * 100, 1) : 0.0,

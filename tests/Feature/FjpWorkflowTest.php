@@ -226,12 +226,11 @@ class FjpWorkflowTest extends TestCase
         $this->assertSame(1, $event->teamMembers()->where('position', 'SPG')->count());
 
         $this->actingAs($pic)
-            ->get(route('fjp.team-assignment', ['search' => 'SDN Roster Terintegrasi']))
+            ->get(route('team-schedules.index', ['search' => 'SDN Roster Terintegrasi']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('rows.data.0.team_assignment_status', 'Jadwal siap dilaksanakan')
-                ->where('rows.data.0.team_members.0.position', 'Team Leader')
-                ->where('rows.data.0.team_members.1.position', 'SPG'));
+                ->component('TeamSchedules/Index')
+                ->where('rows.data', []));
 
         $this->actingAs($pic)
             ->patch(route('fjp.team-group.update', $fjp->team_group_id), [
@@ -460,13 +459,15 @@ class FjpWorkflowTest extends TestCase
                         ],
                     ],
                 )
+                ->where('fjps.data.0.school_order', 1)
                 ->where('fjps.data.0.planned_team_group_label', 'Tim 4')
+                ->where('fjps.data.1.school_order', 2)
                 ->where('fjps.data.1.planned_team_group_label', 'Tim 4')
                 ->where('fjps.data.0.assignment_status', 'awaiting_members')
                 ->where('fjps.data.1.assignment_status', 'awaiting_members'));
     }
 
-    public function test_permitter_and_pic_use_the_dedicated_team_assignment_page(): void
+    public function test_fjp_records_are_not_imported_into_standalone_team_schedules(): void
     {
         $eventDate = today()->addDays(3)->toDateString();
         $teamGroupId = (string) Str::uuid();
@@ -501,33 +502,23 @@ class FjpWorkflowTest extends TestCase
         ]);
 
         $this->actingAs($this->user('permitter@indosakti.com'))
-            ->get(route('fjp.team-assignment', ['search' => 'FJP Pembagian Tim']))
+            ->get(route('team-schedules.index', ['search' => 'FJP Pembagian Tim']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Fjp/TeamAssignment')
-                ->where('canAssignTeam', true)
-                ->where('canAssignTeamMembers', false)
-                ->has('rows.data', 3)
-                ->where('rows.data.0.id', $firstSchool->id)
-                ->where('rows.data.0.school_order', 1)
-                ->where('rows.data.0.team_group_label', 'Tim 4')
-                ->where('rows.data.2.id', $unassignedSchool->id));
+                ->component('TeamSchedules/Index')
+                ->where('canManage', true)
+                ->where('canAssignMembers', false)
+                ->where('rows.data', []));
 
         $pic = $this->user('pic@indosakti.com');
         $this->actingAs($pic)
-            ->get(route('fjp.team-assignment', ['search' => 'FJP Pembagian Tim']))
+            ->get(route('team-schedules.index', ['search' => 'FJP Pembagian Tim']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Fjp/TeamAssignment')
-                ->where('canAssignTeam', false)
-                ->where('canAssignTeamMembers', true)
-                ->has('rows.data', 2)
-                ->where('rows.data.0.id', $firstSchool->id)
-                ->where('rows.data.0.school_order', 1)
-                ->where('rows.data.1.id', $secondSchool->id)
-                ->where('rows.data.1.school_order', 2)
-                ->where('rows.data.0.remark', 'Catatan untuk PIC')
-                ->where('rows.data.0.team_assignment_status', 'Menunggu pembagian anggota oleh PIC'));
+                ->component('TeamSchedules/Index')
+                ->where('canManage', false)
+                ->where('canAssignMembers', true)
+                ->where('rows.data', []));
 
         $this->actingAs($pic)
             ->patch(route('fjp.inline', $firstSchool), ['notes' => 'Remark PIC diperbarui'])
@@ -536,10 +527,10 @@ class FjpWorkflowTest extends TestCase
         $this->assertSame('Remark PIC diperbarui', $firstSchool->fresh()->notes);
     }
 
-    public function test_team_role_cannot_open_the_team_assignment_page(): void
+    public function test_team_role_cannot_open_the_team_schedule_management_page(): void
     {
         $this->actingAs($this->user('team@indosakti.com'))
-            ->get(route('fjp.team-assignment'))
+            ->get(route('team-schedules.index'))
             ->assertForbidden();
     }
 

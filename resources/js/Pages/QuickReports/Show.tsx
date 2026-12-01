@@ -14,14 +14,31 @@ type QuickReport = {
     activity_date: string | null;
     activity_start_time: string | null;
     activity_end_time: string | null;
-    attendance_status: string | null;
     brand: string | null;
     venue: string | null;
     city: string | null;
     user: string | null;
+    team_members: { name: string; position: string | null }[];
     variant: 'school' | 'instore' | 'general';
     sampling_target: number | null;
     sampling_actual: number | null;
+    channel: string | null;
+    consumer_count: number | null;
+    non_consumer_count: number | null;
+    switching_target: number | null;
+    switching_actual: number | null;
+    barcode_scans: number | null;
+    school_student_count: number | null;
+    school_teacher_count: number | null;
+    school_male_student_count: number | null;
+    school_female_student_count: number | null;
+    school_milo_sachet_count: number | null;
+    school_milo_uht_count: number | null;
+    school_venues: {
+        venue_name: string; city: string; sampling_target: number | null; sampling_actual: number | null;
+        student_count: number | null; teacher_count: number | null; male_student_count: number | null;
+        female_student_count: number | null; milo_sachet_count: number | null; milo_uht_count: number | null;
+    }[];
     selling_target: string | null;
     selling_actual: string | null;
     booth_package_1: number | null;
@@ -41,7 +58,7 @@ export default function QuickReportsShow({ report }: { report: QuickReport }) {
             <Head title="Detail Quick Report" />
             <PageHeader
                 title="Detail Laporan"
-                subtitle="Data yang tersimpan dari Quick Report dan absensi event."
+                subtitle="Data yang tersimpan dari Quick Report."
             >
                 <Link href={route('quick-reports.history')}>
                     <Button variant="outline">Kembali ke riwayat</Button>
@@ -69,17 +86,28 @@ export default function QuickReportsShow({ report }: { report: QuickReport }) {
                     <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                         <Detail label="Tanggal Event" value={formatDate(report.event_date)} />
                         <Detail label="Jenis Laporan" value={variantLabel(report.variant)} />
+                        {report.variant === 'instore' && <Detail label="Channel" value={report.channel ?? '-'} />}
                         <Detail label="Pengirim" value={report.user ?? '-'} />
-                        <Detail
-                            label="Status Absensi"
-                            value={report.attendance_status ?? 'Tidak tercatat'}
-                        />
                         <Detail label="Tanggal Kegiatan" value={formatDate(report.activity_date)} />
                         <Detail
                             label="Jam Kegiatan"
                             value={`${report.activity_start_time ?? '-'} - ${report.activity_end_time ?? '-'}`}
                         />
                     </dl>
+                    <div className="border-t border-border pt-3">
+                        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Anggota Tim</h3>
+                        {report.team_members.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                                {report.team_members.map((member, index) => (
+                                    <span key={`${member}-${index}`} className="rounded-full bg-page px-3 py-1 text-xs text-text">
+                                        {member.name}{member.position ? ` · ${member.position}` : ''}
+                                    </span>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="mt-1 text-sm text-muted">Tidak ada nama anggota yang tersimpan.</p>
+                        )}
+                    </div>
                 </Card>
 
                 {(report.photos.length > 0 || report.videos.length > 0) && (
@@ -117,30 +145,80 @@ export default function QuickReportsShow({ report }: { report: QuickReport }) {
 
                 <Card className="space-y-4 p-5">
                     <h2 className="font-semibold text-text">Hasil Kegiatan</h2>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <Metric
-                            title="Sampling"
-                            target={formatNumber(report.sampling_target ?? 0)}
-                            actual={formatNumber(report.sampling_actual ?? 0)}
-                        />
-                        <Metric
-                            title="Selling"
-                            target={formatCurrency(report.selling_target ?? 0)}
-                            actual={formatCurrency(report.selling_actual ?? 0)}
-                        />
-                    </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        {report.variant !== 'instore' && (
-                            <PackageList
-                                title="Selling Booth"
-                                packages={[
-                                    report.booth_package_1,
-                                    report.booth_package_2,
-                                    report.booth_package_3,
-                                ]}
+                    {report.variant !== 'school' && (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Metric
+                                title="Sampling"
+                                target={formatNumber(report.sampling_target ?? 0)}
+                                actual={formatNumber(report.sampling_actual ?? 0)}
                             />
-                        )}
-                        {report.variant !== 'school' && (
+                            <Metric
+                                title="Selling"
+                                target={formatCurrency(report.selling_target ?? 0)}
+                                actual={formatCurrency(report.selling_actual ?? 0)}
+                            />
+                        </div>
+                    )}
+                    {report.variant === 'school' && report.school_venues.length > 0 && (
+                        <div className="space-y-4">
+                            {report.school_venues.map((venue, index) => (
+                                <div key={`${venue.venue_name}-${index}`} className="rounded-xl border border-border p-4">
+                                    <h3 className="font-semibold text-text">Venue {index + 1}: {venue.venue_name}</h3>
+                                    <p className="mb-3 text-sm text-muted">Kota: {venue.city}</p>
+                                    <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                                        <Detail label="Target Sampling" value={formatNumber(venue.sampling_target ?? 0)} />
+                                        <Detail label="Actual Sampling" value={formatNumber(venue.sampling_actual ?? 0)} />
+                                        <Detail label="Jumlah Siswa" value={formatNumber(venue.student_count ?? 0)} />
+                                        <Detail label="Jumlah Guru" value={formatNumber(venue.teacher_count ?? 0)} />
+                                        <Detail label="Siswa Laki-laki" value={formatNumber(venue.male_student_count ?? 0)} />
+                                        <Detail label="Siswa Perempuan" value={formatNumber(venue.female_student_count ?? 0)} />
+                                        <Detail label="MILO 3IN1 Sachet" value={`${formatNumber(venue.milo_sachet_count ?? 0)} sachet`} />
+                                        <Detail label="MILO UHT" value={`${formatNumber(venue.milo_uht_count ?? 0)} pcs`} />
+                                    </dl>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {report.variant === 'school' && report.school_venues.length === 0 && (
+                        <div>
+                            <h3 className="mb-2 font-semibold text-text">Data Siswa & Guru</h3>
+                            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                                <Detail label="Jumlah Siswa" value={formatNumber(report.school_student_count ?? 0)} />
+                                <Detail label="Jumlah Guru" value={formatNumber(report.school_teacher_count ?? 0)} />
+                                <Detail label="Siswa Laki-laki" value={formatNumber(report.school_male_student_count ?? 0)} />
+                                <Detail label="Siswa Perempuan" value={formatNumber(report.school_female_student_count ?? 0)} />
+                            </dl>
+                            <h3 className="mb-2 mt-4 font-semibold text-text">Selling Produk Sekolah</h3>
+                            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                                <Detail label="MILO 3IN1 Sachet" value={`${formatNumber(report.school_milo_sachet_count ?? 0)} sachet`} />
+                                <Detail label="MILO UHT" value={`${formatNumber(report.school_milo_uht_count ?? 0)} pcs`} />
+                            </dl>
+                        </div>
+                    )}
+                    {report.variant === 'instore' && (
+                        <div>
+                            <h3 className="mb-2 font-semibold text-text">Konsumen, Switching & Barcode</h3>
+                            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                                <Detail label="Konsumen" value={formatNumber(report.consumer_count ?? 0)} />
+                                <Detail label="Non Konsumen" value={formatNumber(report.non_consumer_count ?? 0)} />
+                                <Detail label="Target Switching" value={formatNumber(report.switching_target ?? 0)} />
+                                <Detail label="Actual Switching" value={formatNumber(report.switching_actual ?? 0)} />
+                                <Detail label="Scan Barcode / 1st party data" value={formatNumber(report.barcode_scans ?? 0)} />
+                            </dl>
+                        </div>
+                    )}
+                    {report.variant !== 'school' && (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            {report.variant === 'general' && (
+                                <PackageList
+                                    title="Selling Booth"
+                                    packages={[
+                                        report.booth_package_1,
+                                        report.booth_package_2,
+                                        report.booth_package_3,
+                                    ]}
+                                />
+                            )}
                             <PackageList
                                 title="Selling Toko"
                                 packages={[
@@ -149,8 +227,8 @@ export default function QuickReportsShow({ report }: { report: QuickReport }) {
                                     report.store_package_3,
                                 ]}
                             />
-                        )}
-                    </div>
+                        </div>
+                    )}
                     <div>
                         <h3 className="text-sm font-semibold text-muted">Learning / Catatan</h3>
                         <p className="mt-1 whitespace-pre-wrap text-sm text-text">

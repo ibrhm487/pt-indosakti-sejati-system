@@ -47,15 +47,16 @@ type TeamMember = {
     name: string;
 };
 
-type FjpEvent = {
+type ScheduledFjpVenue = {
     id: number;
-    name: string;
+    venue_name: string;
     date: string | null;
     brand: string | null;
     brand_code: string | null;
-    venue: string | null;
-    city: string | null;
-    members: TeamMember[];
+    type: string;
+    fjp_number: string | null;
+    team_group_id: string | null;
+    team_group_label: string | null;
 };
 
 type MaterialRow = {
@@ -87,7 +88,6 @@ type JugRow = {
 };
 
 type MrvFormData = {
-    event_id: string;
     mrv_number: string;
     mrv_number_manual: boolean;
     activity_type: string;
@@ -164,6 +164,21 @@ function activityPeriod(value?: string | null): { date: string; week: string; la
     };
 }
 
+function scheduledVenuesForSameTeam(
+    venues: ScheduledFjpVenue[],
+    selectedVenue: ScheduledFjpVenue,
+): ScheduledFjpVenue[] {
+    if (!selectedVenue.team_group_id) {
+        return [selectedVenue];
+    }
+
+    return venues.filter((venue) =>
+        venue.team_group_id === selectedVenue.team_group_id
+        && venue.date === selectedVenue.date
+        && venue.brand_code === selectedVenue.brand_code,
+    );
+}
+
 function blankMaterial(): MaterialRow {
     return {
         product_id: '',
@@ -207,8 +222,10 @@ function VoucherMeta({ label, value }: { label: string; value: string }) {
 
 export default function MrvForm({
     activityDate,
-    events,
-    initialEventId,
+    scheduledFjpVenues,
+    initialVenueFjpId,
+    initialVenueNames,
+    initialVenueFjpIds,
     defaultMrvNumber,
     defaultWeek,
     products,
@@ -216,8 +233,10 @@ export default function MrvForm({
     teamMembers,
 }: {
     activityDate: string;
-    events: FjpEvent[];
-    initialEventId: number | null;
+    scheduledFjpVenues: ScheduledFjpVenue[];
+    initialVenueFjpId: number | null;
+    initialVenueNames: string[];
+    initialVenueFjpIds: number[];
     defaultMrvNumber: string;
     defaultWeek: string;
     products: Product[];
@@ -225,24 +244,24 @@ export default function MrvForm({
     teamMembers: TeamMember[];
 }) {
     const defaultCategory = materialCategories[0]?.value ?? 'wet_sample';
-    const initialEvent = events.find((event) => event.id === initialEventId);
+    const initialScheduledVenue = scheduledFjpVenues.find(
+        (venue) => venue.id === initialVenueFjpId,
+    );
     const { data, setData, post, processing, errors } = useForm<MrvFormData>({
-        event_id: initialEvent ? String(initialEvent.id) : '',
         mrv_number: defaultMrvNumber,
         mrv_number_manual: false,
         activity_type: 'Sampling',
-        activity_date: initialEvent?.date ?? activityDate,
-        week_label: initialEvent?.date
-            ? activityPeriod(initialEvent.date).week
+        activity_date: initialScheduledVenue?.date ?? activityDate,
+        week_label: initialScheduledVenue?.date
+            ? activityPeriod(initialScheduledVenue.date).week
             : defaultWeek,
         shift: 'Pagi',
-        brand_name: initialEvent?.brand ?? '',
-        venue_name: initialEvent?.venue ?? '',
-        venue_names: initialEvent?.venue ? [initialEvent.venue] : ['', ''],
-        team_member_id:
-            initialEvent?.members.length === 1
-                ? String(initialEvent.members[0].id)
-                : '',
+        brand_name: initialScheduledVenue?.brand ?? '',
+        venue_name: initialVenueNames[0] ?? '',
+        venue_names: initialVenueNames.length > 0
+            ? initialVenueNames
+            : ['', ''],
+        team_member_id: '',
         team_member_name: '',
         prepared_by_name: '',
         approved_by_name: '',
@@ -261,43 +280,77 @@ export default function MrvForm({
     });
     const { downloadPdf, downloadingPdf } = useMrvPdfDownload(data.mrv_number);
     const [weekManuallyEdited, setWeekManuallyEdited] = useState(false);
+    const [scheduledVenueFjpId, setScheduledVenueFjpId] = useState('');
+    const [selectedScheduledVenueIds, setSelectedScheduledVenueIds] = useState(
+        initialVenueFjpIds.map((id) => String(id)),
+    );
     const user = usePage().props.auth.user;
     const requesterName = user?.name ?? '-';
     const requesterRole = user?.active_role?.name ?? user?.roles?.[0]?.name ?? 'Pemohon';
     const period = activityPeriod(data.activity_date);
     const rowErrors = errors as Record<string, string>;
     const estimatedActivGoSachets = (Number(data.jug_quantity) || 0) * 250;
-    const selectedEvent = events.find((event) => String(event.id) === data.event_id);
-    const availableTeamMembers = selectedEvent?.members ?? teamMembers;
+    const selectedScheduledVenue = scheduledFjpVenues.find(
+        (venue) => String(venue.id) === selectedScheduledVenueIds[0],
+    );
+    const availableScheduledFjpVenues = scheduledFjpVenues.filter((venue) => {
+        if (selectedScheduledVenueIds.includes(String(venue.id))) {
+            return false;
+        }
 
-    const selectEvent = (eventId: string) => {
-        const event = events.find((candidate) => String(candidate.id) === eventId);
-        const nextDate = event?.date ?? data.activity_date;
+        if (!selectedScheduledVenue) {
+            return true;
+        }
+
+        return scheduledVenuesForSameTeam(scheduledFjpVenues, selectedScheduledVenue)
+            .some((teamVenue) => teamVenue.id === venue.id);
+    });
+
+    const selectScheduledFjpVenue = (fjpId: string) => {
+        setScheduledVenueFjpId('');
+        const venue = availableScheduledFjpVenues.find(
+            (candidate) => String(candidate.id) === fjpId,
+        );
+
+        if (!venue) {
+            return;
+        }
+
+        const isFirstScheduledVenue = selectedScheduledVenueIds.length === 0;
+        const venuesToAdd = scheduledVenuesForSameTeam(scheduledFjpVenues, venue)
+            .filter((candidate) => !selectedScheduledVenueIds.includes(String(candidate.id)));
+        const nextDate = isFirstScheduledVenue ? venue.date ?? data.activity_date : data.activity_date;
+        const nextVenueNames = [
+            ...data.venue_names.filter((name) => name.trim() !== ''),
+            ...venuesToAdd.map((candidate) => candidate.venue_name),
+        ];
 
         setData({
             ...data,
-            event_id: eventId,
             mrv_number: data.mrv_number_manual
                 ? data.mrv_number
                 : formatDocumentNumberPreview(
                     data.mrv_number,
                     nextDate,
-                    event?.brand_code
+                    (isFirstScheduledVenue ? venue.brand_code : selectedScheduledVenue?.brand_code)
                         ?? products.find((product) => String(product.id) === data.items[0]?.product_id)?.brand_code
                         ?? null,
                 ),
-            activity_type: event ? 'Sampling' : data.activity_type,
+            activity_type: 'Sampling',
             activity_date: nextDate,
-            week_label: event?.date && !weekManuallyEdited
-                ? activityPeriod(event.date).week
+            week_label: isFirstScheduledVenue && venue.date && !weekManuallyEdited
+                ? activityPeriod(venue.date).week
                 : data.week_label,
-            brand_name: event?.brand ?? (eventId ? data.brand_name : ''),
-            venue_name: event?.venue ?? (eventId ? data.venue_name : ''),
-            venue_names: event?.venue ? [event.venue] : eventId ? data.venue_names : ['', ''],
-            team_member_id:
-                event?.members.length === 1 ? String(event.members[0].id) : '',
-            team_member_name: '',
+            brand_name: isFirstScheduledVenue ? venue.brand ?? '' : data.brand_name,
+            venue_name: isFirstScheduledVenue
+                ? (venuesToAdd[0]?.venue_name ?? venue.venue_name)
+                : data.venue_name,
+            venue_names: nextVenueNames,
         });
+        setSelectedScheduledVenueIds((ids) => [
+            ...ids,
+            ...venuesToAdd.map((candidate) => String(candidate.id)),
+        ]);
     };
 
     const updateMaterial = (index: number, patch: Partial<MaterialRow>) =>
@@ -522,7 +575,7 @@ export default function MrvForm({
                                             mrv_number: formatDocumentNumberPreview(
                                                 data.mrv_number,
                                                 data.activity_date,
-                                                selectedEvent?.brand_code ?? products.find(
+                                                selectedScheduledVenue?.brand_code ?? products.find(
                                                     (product) => String(product.id) === data.items[0]?.product_id,
                                                 )?.brand_code ?? null,
                                             ),
@@ -559,22 +612,31 @@ export default function MrvForm({
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-5">
-                        <Field label="FJP / Sekolah" error={errors.event_id}>
-                            <Select
-                                value={data.event_id}
-                                onChange={(event) => selectEvent(event.target.value)}
-                            >
-                                <option value="">Pilih sekolah dari FJP (opsional)</option>
-                                {events.map((event) => (
-                                    <option key={event.id} value={event.id}>
-                                        {event.name} · {formatDate(event.date)}
+                        {scheduledFjpVenues.length > 0 && (
+                            <Field label="Tambah venue dari FJP Confirm">
+                                <Select
+                                    value={scheduledVenueFjpId}
+                                    onChange={(event) => selectScheduledFjpVenue(event.target.value)}
+                                    disabled={data.venue_names.length >= 5 || availableScheduledFjpVenues.length === 0}
+                                >
+                                    <option value="">
+                                        {availableScheduledFjpVenues.length === 0 && selectedScheduledVenue
+                                            ? 'Tidak ada venue lain dari tim yang sama'
+                                            : 'Pilih venue terjadwal'}
                                     </option>
-                                ))}
-                            </Select>
-                            <p className="mt-1 text-xs text-muted">
-                                Memilih FJP akan mengisi tanggal, brand, sekolah, dan roster tim.
-                            </p>
-                        </Field>
+                                    {availableScheduledFjpVenues.map((venue) => (
+                                        <option key={venue.id} value={venue.id}>
+                                            {venue.venue_name} · {formatDate(venue.date)} · {venue.type}
+                                            {venue.brand ? ` · ${venue.brand}` : ''}
+                                            {venue.team_group_label ? ` · ${venue.team_group_label}` : ''}
+                                        </option>
+                                    ))}
+                                </Select>
+                                <p className="mt-1 text-xs text-muted">
+                                    Memilih satu sekolah otomatis menambahkan semua sekolah FJP Confirm dari tim, tanggal, dan brand yang sama ke MRV ini.
+                                </p>
+                            </Field>
+                        )}
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <Field
                                 label="Activity Type"
@@ -587,7 +649,6 @@ export default function MrvForm({
                                     onChange={(event) =>
                                         setData('activity_type', event.target.value)
                                     }
-                                    readOnly={Boolean(selectedEvent)}
                                     placeholder="Contoh: Sampling"
                                     list="mrv-activity-types"
                                 />
@@ -613,7 +674,7 @@ export default function MrvForm({
                                                 formatDocumentNumberPreview(
                                                     data.mrv_number,
                                                     activityDate,
-                                                    selectedEvent?.brand_code ?? products.find(
+                                                    selectedScheduledVenue?.brand_code ?? products.find(
                                                         (product) => String(product.id) === data.items[0]?.product_id,
                                                     )?.brand_code ?? null,
                                                 ),
@@ -627,7 +688,6 @@ export default function MrvForm({
                                             );
                                         }
                                     }}
-                                    readOnly={Boolean(selectedEvent)}
                                 />
                             </Field>
                             <Field label="Jumlah JUG" className="mb-0">
@@ -646,7 +706,6 @@ export default function MrvForm({
                                     onChange={(event) =>
                                         setData('brand_name', event.target.value)
                                     }
-                                    readOnly={Boolean(selectedEvent)}
                                     placeholder="Contoh: MILO"
                                 />
                             </Field>
@@ -667,43 +726,41 @@ export default function MrvForm({
                             >
                                 <Select
                                     value={data.team_member_id}
-                                        onChange={(event) =>
-                                            setData({
-                                                ...data,
-                                                team_member_id: event.target.value,
-                                                team_member_name: '',
-                                            })
-                                        }
+                                    onChange={(event) =>
+                                        setData({
+                                            ...data,
+                                            team_member_id: event.target.value,
+                                            team_member_name: '',
+                                        })
+                                    }
                                 >
                                     <option value="">Pilih anggota tim</option>
-                                    {availableTeamMembers.map((member) => (
+                                    {teamMembers.map((member) => (
                                         <option key={member.id} value={member.id}>
                                             {member.name}
                                         </option>
                                     ))}
                                 </Select>
                             </Field>
-                            {!selectedEvent && (
-                                <Field
-                                    label="Nama manual (opsional)"
-                                    error={errors.team_member_name}
-                                    className="mb-0"
-                                >
-                                    <Input
-                                        value={data.team_member_name}
-                                        onChange={(event) =>
-                                            setData({
-                                                ...data,
-                                                team_member_name: event.target.value,
-                                                team_member_id: event.target.value
-                                                    ? ''
-                                                    : data.team_member_id,
-                                            })
-                                        }
-                                        placeholder="Isi jika anggota tidak ada di daftar"
-                                    />
-                                </Field>
-                            )}
+                            <Field
+                                label="Nama manual (opsional)"
+                                error={errors.team_member_name}
+                                className="mb-0"
+                            >
+                                <Input
+                                    value={data.team_member_name}
+                                    onChange={(event) =>
+                                        setData({
+                                            ...data,
+                                            team_member_name: event.target.value,
+                                            team_member_id: event.target.value
+                                                ? ''
+                                                : data.team_member_id,
+                                        })
+                                    }
+                                    placeholder="Isi jika anggota tidak ada di daftar"
+                                />
+                            </Field>
                         </div>
 
                         <div>
@@ -721,7 +778,7 @@ export default function MrvForm({
                                             '',
                                         ])
                                     }
-                                    disabled={Boolean(selectedEvent) || data.venue_names.length >= 5}
+                                    disabled={data.venue_names.length >= 5}
                                 >
                                     <Plus className="h-4 w-4" /> Tambah Venue
                                 </Button>
@@ -731,7 +788,6 @@ export default function MrvForm({
                                     <div key={index} className="flex items-center gap-2">
                                         <Input
                                             value={venue}
-                                            readOnly={Boolean(selectedEvent)}
                                             onChange={(event) =>
                                                 setData(
                                                     'venue_names',

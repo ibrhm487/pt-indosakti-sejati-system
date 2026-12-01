@@ -163,7 +163,7 @@ class StockCardController extends Controller
     {
         $reference = $movement->reference;
 
-        return match (true) {
+        [$number, $kind] = match (true) {
             $reference instanceof StockReceiptSlipItem => [$reference->slip?->mrs_number, 'MRS'],
             $reference instanceof OutMaterialFormItem => [$reference->form?->omf_number, 'OMF'],
             $reference instanceof StockRequest => [$reference->mrv_number, 'MRV'],
@@ -171,6 +171,17 @@ class StockCardController extends Controller
             $reference instanceof StockReceipt => [$reference->receipt_number, 'Receipt'],
             default => [null, null],
         };
+
+        if ($number === null || $kind === null) {
+            return [null, $kind];
+        }
+
+        $prefix = $kind.'/';
+        if (! str_starts_with(strtoupper($number), strtoupper($prefix))) {
+            $number = $prefix.$number;
+        }
+
+        return [$number, $kind];
     }
 
     private function receiptTypeFor(Product $product, ?string $lotCode): ?string

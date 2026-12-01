@@ -85,30 +85,32 @@ class QuickReportController extends Controller
     public function show(Request $request, QuickReport $report): Response
     {
         $user = $request->user();
-        abort_unless(
-            $this->visibleEvents($user)->whereKey($report->event_id)->exists(),
-            404,
-        );
+        abort_unless($this->canViewReport($user, $report), 404);
         $report->load([
-            'event:id,event_name,event_date,brand_id,venue_id,event_type_id',
+            'event:id,event_name,event_date,start_time,end_time,brand_id,venue_id,event_type_id',
             'event.brand:id,name',
             'event.venue:id,name,city',
             'event.eventType:id,slug,name',
             'user:id,name',
             'media',
         ]);
-        $attendance = Attendance::query()
-            ->where('event_id', $report->event_id)
-            ->where('user_id', $report->user_id)
-            ->first();
+        $attendance = $report->event_id
+            ? Attendance::query()
+                ->where('event_id', $report->event_id)
+                ->where('user_id', $report->user_id)
+                ->first()
+            : null;
 
         return Inertia::render('QuickReports/Show', [
             'report' => [
                 ...$this->reportData($report),
-                'activity_date' => $attendance?->check_in_at?->toDateString(),
-                'activity_start_time' => $attendance?->check_in_at?->format('H:i'),
-                'activity_end_time' => $attendance?->check_out_at?->format('H:i'),
-                'attendance_status' => $attendance?->status,
+                'activity_date' => $attendance?->check_in_at?->toDateString() ?? $report->manual_activity_date?->toDateString(),
+                'activity_start_time' => $attendance?->check_in_at?->format('H:i')
+                    ?? $this->formatTime($report->activity_start_time)
+                    ?? $this->formatTime($report->event?->start_time),
+                'activity_end_time' => $attendance?->check_out_at?->format('H:i')
+                    ?? $this->formatTime($report->activity_end_time)
+                    ?? $this->formatTime($report->event?->end_time),
             ],
         ]);
     }
@@ -118,26 +120,7 @@ class QuickReportController extends Controller
         $user = $request->user();
         abort_unless($user->hasPermission('quick_reports.create') && ($user->activeRoleSlug() === 'team' || $user->hasFullAccess()), 403);
 
-        $events = $this->reportableEventOptions($user);
-
-        if ($user->activeRoleSlug() === 'team' && ! $user->hasFullAccess()) {
-            $submittedEventIds = QuickReport::query()
-                ->whereIn('event_id', $events->pluck('id'))
-                ->pluck('event_id');
-            $events = $events
-                ->reject(fn (array $event) => $submittedEventIds->contains($event['id']))
-                ->values();
-        }
-
-        $requestedEventId = (int) $request->query('event', 0);
-        $initialEventId = $requestedEventId > 0
-            ? ($events->contains('id', $requestedEventId) ? $requestedEventId : null)
-            : ($events->count() === 1 ? $events->first()['id'] : null);
-
-        return Inertia::render('QuickReports/Create', [
-            'events' => $events,
-            'initialEventId' => $initialEventId,
-        ]);
+        return Inertia::render('QuickReports/Create');
     }
 
     public function store(Request $request): RedirectResponse
@@ -146,14 +129,46 @@ class QuickReportController extends Controller
         abort_unless($user->hasPermission('quick_reports.create') && ($user->activeRoleSlug() === 'team' || $user->hasFullAccess()), 403);
 
         $data = $request->validate([
-            'event_id' => ['required', 'integer', 'exists:events,id'],
-            'activity_date' => ['nullable', 'date_format:Y-m-d'],
+            'entry_mode' => ['required', 'in:manual'],
+            'event_id' => ['prohibited'],
+            'manual_event_name' => ['required_if:entry_mode,manual', 'nullable', 'string', 'max:180'],
+            'manual_brand' => ['nullable', 'string', 'max:120'],
+            'manual_venue' => ['required_if:manual_variant,instore,general', 'nullable', 'string', 'max:255'],
+            'manual_city' => ['required_if:manual_variant,instore,general', 'nullable', 'string', 'max:120'],
+            'manual_variant' => ['required_if:entry_mode,manual', 'nullable', 'in:school,instore,general'],
+            'school_venues' => ['nullable', 'array', 'min:1'],
+            'school_venues.*.venue_name' => ['nullable', 'string', 'max:255'],
+            'school_venues.*.city' => ['nullable', 'string', 'max:120'],
+            'school_venues.*.sampling_target' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.sampling_actual' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.student_count' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.teacher_count' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.male_student_count' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.female_student_count' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.milo_sachet_count' => ['nullable', 'integer', 'min:0'],
+            'school_venues.*.milo_uht_count' => ['nullable', 'integer', 'min:0'],
+            'team_members' => ['required', 'array', 'min:1'],
+            'team_members.*.name' => ['required', 'string', 'max:255'],
+            'team_members.*.position' => ['required', 'in:TL,SPG,CREW'],
+            'activity_date' => ['required_if:entry_mode,manual', 'nullable', 'date_format:Y-m-d'],
             'activity_start_time' => ['nullable', 'date_format:H:i'],
             'activity_end_time' => ['nullable', 'date_format:H:i'],
             'title' => ['nullable', 'string', 'max:180'],
             'body' => ['nullable', 'string', 'max:3000'],
             'sampling_target' => ['nullable', 'integer', 'min:0'],
             'sampling_actual' => ['nullable', 'integer', 'min:0'],
+            'channel' => ['nullable', 'string', 'max:120'],
+            'consumer_count' => ['nullable', 'integer', 'min:0'],
+            'non_consumer_count' => ['nullable', 'integer', 'min:0'],
+            'switching_target' => ['nullable', 'integer', 'min:0'],
+            'switching_actual' => ['nullable', 'integer', 'min:0'],
+            'barcode_scans' => ['nullable', 'integer', 'min:0'],
+            'school_student_count' => ['nullable', 'integer', 'min:0'],
+            'school_teacher_count' => ['nullable', 'integer', 'min:0'],
+            'school_male_student_count' => ['nullable', 'integer', 'min:0'],
+            'school_female_student_count' => ['nullable', 'integer', 'min:0'],
+            'school_milo_sachet_count' => ['nullable', 'integer', 'min:0'],
+            'school_milo_uht_count' => ['nullable', 'integer', 'min:0'],
             'selling_target' => ['nullable', 'numeric', 'min:0'],
             'selling_actual' => ['nullable', 'numeric', 'min:0'],
             'booth_package_1' => ['nullable', 'integer', 'min:0'],
@@ -163,26 +178,33 @@ class QuickReportController extends Controller
             'store_package_2' => ['nullable', 'integer', 'min:0'],
             'store_package_3' => ['nullable', 'integer', 'min:0'],
             'learning' => ['nullable', 'string', 'max:3000'],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
-            'photos' => ['nullable', 'array'],
-            'photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
-            'videos' => ['nullable', 'array'],
-            'videos.*' => ['file', 'mimes:mp4,mov,webm', 'max:51200'],
-            'video' => ['nullable', 'file', 'mimes:mp4,mov,webm', 'max:51200'],
         ]);
-        $event = $this->reportableEvents($user)->findOrFail($data['event_id']);
+        $event = ! empty($data['event_id'])
+            ? $this->reportableEvents($user)->findOrFail($data['event_id'])
+            : null;
 
-        if (QuickReport::query()->where('event_id', $event->id)->exists()) {
+        $reportVariant = $event
+            ? $this->variantFor($event->eventType?->slug)
+            : ($data['manual_variant'] ?? null);
+        if ($reportVariant === 'school') {
+            $request->validate([
+                'school_venues' => ['required', 'array', 'min:1'],
+                'school_venues.*.venue_name' => ['required', 'string', 'max:255'],
+                'school_venues.*.city' => ['required', 'string', 'max:120'],
+            ]);
+        }
+
+        if ($event && QuickReport::query()->where('event_id', $event->id)->exists()) {
             throw ValidationException::withMessages([
                 'event_id' => 'Quick Report untuk event ini sudah dikirim.',
             ]);
         }
 
-        $event->loadMissing('fjp:id,jumlah_siswa_sekolah');
-        $teamMember = $event->teamMembers()->where('user_id', $user->id)->first();
-        $scheduledDate = $teamMember?->schedule_date?->toDateString() ?? $event->event_date?->toDateString();
-        $scheduledStart = $teamMember?->start_time ?? $event->start_time;
-        $scheduledEnd = $teamMember?->end_time ?? $event->end_time;
+        $event?->loadMissing('fjp:id,jumlah_siswa_sekolah');
+        $teamMember = $event?->teamMembers()->where('user_id', $user->id)->first();
+        $scheduledDate = $teamMember?->schedule_date?->toDateString() ?? $event?->event_date?->toDateString();
+        $scheduledStart = $teamMember?->start_time ?? $event?->start_time;
+        $scheduledEnd = $teamMember?->end_time ?? $event?->end_time;
         $activityDate = $data['activity_date'] ?? $scheduledDate;
         $activityStartTime = $data['activity_start_time']
             ?? ($scheduledStart ? substr((string) $scheduledStart, 0, 5) : null);
@@ -195,52 +217,27 @@ class QuickReportController extends Controller
             ]);
         }
 
-        if (! $activityStartTime) {
+        if ($event && ! $activityStartTime) {
             throw ValidationException::withMessages([
                 'activity_start_time' => 'Jam mulai kegiatan wajib diisi.',
             ]);
         }
 
-        if (! $activityEndTime) {
+        if ($event && ! $activityEndTime) {
             throw ValidationException::withMessages([
                 'activity_end_time' => 'Jam selesai kegiatan wajib diisi.',
             ]);
         }
 
-        $checkInAt = Carbon::parse($activityDate.' '.$activityStartTime);
-        $checkOutAt = Carbon::parse($activityDate.' '.$activityEndTime);
-
-        if (! $checkOutAt->greaterThan($checkInAt)) {
+        if ($activityStartTime && $activityEndTime && ! Carbon::parse($activityDate.' '.$activityEndTime)->greaterThan(Carbon::parse($activityDate.' '.$activityStartTime))) {
             throw ValidationException::withMessages([
                 'activity_end_time' => 'Jam selesai harus setelah jam mulai.',
             ]);
         }
 
-        $photoFiles = collect((array) $request->file('photos', []));
-
-        if ($request->file('photo')) {
-            $photoFiles->prepend($request->file('photo'));
-        }
-
-        if ($photoFiles->isEmpty()) {
-            throw ValidationException::withMessages([
-                'photo' => 'Minimal satu foto kegiatan wajib diunggah.',
-            ]);
-        }
-
-        $videoFiles = collect((array) $request->file('videos', []));
-
-        if ($request->file('video')) {
-            $videoFiles->push($request->file('video'));
-        }
-
-        $isSchoolSampling = $this->variantFor($event->eventType?->slug) === 'school';
-
-        if ($isSchoolSampling && $videoFiles->isEmpty()) {
-            throw ValidationException::withMessages([
-                'videos' => 'Video aktivitas sampling wajib diunggah.',
-            ]);
-        }
+        $isSchoolSampling = $event
+            ? $this->variantFor($event->eventType?->slug) === 'school'
+            : $data['manual_variant'] === 'school';
         $storedPaths = [];
 
         try {
@@ -248,23 +245,24 @@ class QuickReportController extends Controller
                 $data,
                 $event,
                 $user,
-                $photoFiles,
-                $videoFiles,
                 $isSchoolSampling,
+                $activityDate,
+                $activityStartTime,
+                $activityEndTime,
                 &$storedPaths,
             ): void {
-                $lockedEvent = Event::query()
-                    ->with('fjp:id,status,jumlah_siswa_sekolah')
-                    ->lockForUpdate()
-                    ->findOrFail($event->id);
+                $lockedEvent = $event
+                    ? Event::query()
+                        ->with('fjp:id,status,jumlah_siswa_sekolah')
+                        ->lockForUpdate()
+                        ->findOrFail($event->id)
+                    : null;
 
-                if ($lockedEvent->quickReports()->exists()) {
-                    throw ValidationException::withMessages([
-                        'event_id' => 'Quick Report untuk event ini sudah dikirim.',
-                    ]);
+                if ($lockedEvent?->quickReports()->exists()) {
+                    throw ValidationException::withMessages(['event_id' => 'Quick Report untuk event ini sudah dikirim.']);
                 }
 
-                if ($isSchoolSampling) {
+                if ($isSchoolSampling && $lockedEvent) {
                     $teamMemberIds = $lockedEvent->teamMembers()
                         ->whereNotNull('user_id')
                         ->pluck('user_id');
@@ -301,50 +299,40 @@ class QuickReportController extends Controller
                     }
                 }
 
-                $photoPayloads = $photoFiles->map(function ($file) use ($lockedEvent, &$storedPaths) {
-                    $path = $file->store('quick-reports/'.$lockedEvent->id);
-
-                    if ($path === false) {
-                        throw new \RuntimeException('The quick report photo could not be stored.');
-                    }
-
-                    $storedPaths[] = $path;
-
-                    return [
-                        'path' => $path,
-                        'mime' => $file->getMimeType() ?: null,
-                        'size' => (int) $file->getSize(),
-                        'original_name' => $file->getClientOriginalName(),
-                    ];
-                })->values();
-
-                $videoPayloads = $videoFiles->map(function ($file) use ($lockedEvent, &$storedPaths) {
-                    $path = $file->store('quick-reports/'.$lockedEvent->id);
-
-                    if ($path === false) {
-                        throw new \RuntimeException('The quick report video could not be stored.');
-                    }
-
-                    $storedPaths[] = $path;
-
-                    return [
-                        'path' => $path,
-                        'mime' => $file->getMimeType() ?: null,
-                        'size' => (int) $file->getSize(),
-                        'original_name' => $file->getClientOriginalName(),
-                    ];
-                })->values();
-
                 $report = QuickReport::create([
-                    'event_id' => $lockedEvent->id,
+                    'event_id' => $lockedEvent?->id,
                     'user_id' => $user->id,
-                    'title' => $data['title'] ?? $lockedEvent->event_name,
+                    'title' => $lockedEvent?->event_name ?? $data['manual_event_name'],
                     'body' => $data['body'] ?? null,
-                    'photo_path' => $photoPayloads->first()['path'],
+                    'photo_path' => null,
                     'sampling_target' => $data['sampling_target']
-                        ?? $lockedEvent->sampling_target
-                        ?? $lockedEvent->fjp?->jumlah_siswa_sekolah,
+                        ?? $lockedEvent?->sampling_target
+                        ?? $lockedEvent?->fjp?->jumlah_siswa_sekolah,
+                    'manual_brand' => $lockedEvent ? null : ($data['manual_brand'] ?? null),
+                    'manual_venue' => $lockedEvent ? null : ($data['manual_venue'] ?? null),
+                    'manual_city' => $lockedEvent ? null : ($data['manual_city'] ?? null),
+                    'manual_variant' => $lockedEvent ? null : ($data['manual_variant'] ?? null),
+                    'manual_activity_date' => $lockedEvent ? null : $activityDate,
+                    'activity_start_time' => $activityStartTime,
+                    'activity_end_time' => $activityEndTime,
+                    'school_venues' => $data['school_venues'] ?? null,
+                    'team_members' => array_map(fn (array $member): array => [
+                        'name' => trim($member['name']),
+                        'position' => $member['position'],
+                    ], $data['team_members']),
                     'sampling_actual' => $data['sampling_actual'] ?? null,
+                    'channel' => $data['channel'] ?? null,
+                    'consumer_count' => $data['consumer_count'] ?? null,
+                    'non_consumer_count' => $data['non_consumer_count'] ?? null,
+                    'switching_target' => $data['switching_target'] ?? null,
+                    'switching_actual' => $data['switching_actual'] ?? null,
+                    'barcode_scans' => $data['barcode_scans'] ?? null,
+                    'school_student_count' => $data['school_student_count'] ?? null,
+                    'school_teacher_count' => $data['school_teacher_count'] ?? null,
+                    'school_male_student_count' => $data['school_male_student_count'] ?? null,
+                    'school_female_student_count' => $data['school_female_student_count'] ?? null,
+                    'school_milo_sachet_count' => $data['school_milo_sachet_count'] ?? null,
+                    'school_milo_uht_count' => $data['school_milo_uht_count'] ?? null,
                     'selling_target' => $data['selling_target'] ?? null,
                     'selling_actual' => $data['selling_actual'] ?? null,
                     'booth_package_1' => $data['booth_package_1'] ?? null,
@@ -356,21 +344,7 @@ class QuickReportController extends Controller
                     'learning' => $data['learning'] ?? null,
                 ]);
 
-                foreach ($photoPayloads as $payload) {
-                    $report->media()->create([
-                        'type' => QuickReportMedia::TYPE_PHOTO,
-                        ...$payload,
-                    ]);
-                }
-
-                foreach ($videoPayloads as $payload) {
-                    $report->media()->create([
-                        'type' => QuickReportMedia::TYPE_VIDEO,
-                        ...$payload,
-                    ]);
-                }
-
-                if ($isSchoolSampling) {
+                if ($isSchoolSampling && $lockedEvent) {
                     $lockedEvent->update(['status' => EventStatus::COMPLETED]);
 
                     if ($lockedEvent->fjp && $lockedEvent->fjp->status !== Fjp::STATUS_DONE) {
@@ -387,10 +361,10 @@ class QuickReportController extends Controller
                 }
 
                 AuditLogger::log('CREATE_QUICK_REPORT', 'quick_reports', $report, null, [
-                    'event_id' => $lockedEvent->id,
+                    'event_id' => $lockedEvent?->id,
                     'title' => $report->title,
-                    'photos' => $photoPayloads->count(),
-                    'videos' => $videoPayloads->count(),
+                    'photos' => 0,
+                    'videos' => 0,
                 ]);
             });
         } catch (Throwable $exception) {
@@ -399,7 +373,7 @@ class QuickReportController extends Controller
             throw $exception;
         }
 
-        return redirect()->route('quick-reports.index')->with('success', 'Quick Report berhasil dikirim.');
+        return redirect()->route('quick-reports.history')->with('success', 'Quick Report berhasil dikirim.');
     }
 
     public function downloadPhoto(QuickReport $report): SymfonyResponse
@@ -407,10 +381,7 @@ class QuickReportController extends Controller
         $user = request()->user();
 
         abort_unless($user->hasPermission('quick_reports.view'), 403);
-        abort_unless(
-            $this->visibleEvents($user)->whereKey($report->event_id)->exists(),
-            404,
-        );
+        abort_unless($this->canViewReport($user, $report), 404);
         abort_unless($report->photo_path, 404);
 
         if (Storage::disk('local')->exists($report->photo_path)) {
@@ -430,10 +401,7 @@ class QuickReportController extends Controller
 
         abort_unless($user->hasPermission('quick_reports.view'), 403);
         abort_unless($media->quick_report_id === $report->id, 404);
-        abort_unless(
-            $this->visibleEvents($user)->whereKey($report->event_id)->exists(),
-            404,
-        );
+        abort_unless($this->canViewReport($user, $report), 404);
 
         foreach (['local', 'public'] as $disk) {
             if (Storage::disk($disk)->exists($media->path)) {
@@ -452,18 +420,27 @@ class QuickReportController extends Controller
      */
     private function reportQuery(User $user): Builder
     {
-        $query = QuickReport::query()
-            ->whereIn('event_id', $this->visibleEvents($user)->select('events.id'))
-            ->with([
-                'event:id,event_name,event_date,brand_id,venue_id,event_type_id',
-                'event.brand:id,name',
-                'event.venue:id,name,city',
-                'event.eventType:id,slug,name',
-                'user:id,name',
-                'media',
-            ]);
+        $query = QuickReport::query()->with([
+            'event:id,event_name,event_date,brand_id,venue_id,event_type_id',
+            'event.brand:id,name',
+            'event.venue:id,name,city',
+            'event.eventType:id,slug,name',
+            'user:id,name',
+            'media',
+        ]);
 
-        return $query;
+        if ($user->hasFullAccess() || $user->activeRoleSlug() === 'admin_event') {
+            return $query;
+        }
+
+        return $query->where(function (Builder $reports) use ($user): void {
+            $reports->whereIn('event_id', $this->visibleEvents($user)->select('events.id'));
+            if ($user->activeRoleSlug() === 'team') {
+                $reports->orWhere(fn (Builder $manual) => $manual
+                    ->whereNull('event_id')
+                    ->where('user_id', $user->id));
+            }
+        });
     }
 
     /**
@@ -503,17 +480,50 @@ class QuickReportController extends Controller
             'photos' => $photos,
             'videos' => $videos,
             'created_at' => $report->created_at?->toIso8601String(),
-            'event' => $report->event?->event_name,
-            'event_date' => $report->event?->event_date?->toDateString(),
-            'brand' => $report->event?->brand?->name,
-            'venue' => $report->event?->venue?->name,
-            'city' => $report->event?->venue?->city,
-            'event_type_slug' => $report->event?->eventType?->slug,
-            'event_type_name' => $report->event?->eventType?->name,
-            'variant' => $this->variantFor($report->event?->eventType?->slug),
+            'event' => $report->event?->event_name ?? $report->title,
+            'event_date' => $report->event?->event_date?->toDateString() ?? $report->manual_activity_date?->toDateString() ?? $report->created_at?->toDateString(),
+            'brand' => $report->event?->brand?->name ?? $report->manual_brand,
+            'venue' => $report->event?->venue?->name ?? $report->manual_venue,
+            'city' => $report->event?->venue?->city ?? $report->manual_city,
+            'event_type_slug' => $report->event?->eventType?->slug ?? $report->manual_variant,
+            'event_type_name' => $report->event?->eventType?->name ?? $report->manual_variant,
+            'variant' => $report->event?->eventType?->slug
+                ? $this->variantFor($report->event->eventType->slug)
+                : ($report->manual_variant ?? 'general'),
             'user' => $report->user?->name,
             'sampling_target' => $report->sampling_target,
             'sampling_actual' => $report->sampling_actual,
+            'channel' => $report->channel,
+            'consumer_count' => $report->consumer_count,
+            'non_consumer_count' => $report->non_consumer_count,
+            'switching_target' => $report->switching_target,
+            'switching_actual' => $report->switching_actual,
+            'barcode_scans' => $report->barcode_scans,
+            'school_student_count' => $report->school_student_count,
+            'school_teacher_count' => $report->school_teacher_count,
+            'school_male_student_count' => $report->school_male_student_count,
+            'school_female_student_count' => $report->school_female_student_count,
+            'school_milo_sachet_count' => $report->school_milo_sachet_count,
+            'school_milo_uht_count' => $report->school_milo_uht_count,
+            'school_venues' => $report->school_venues ?? [],
+            'team_members' => collect($report->team_members ?? [])
+                ->map(function (mixed $member): ?array {
+                    if (is_string($member)) {
+                        return ['name' => $member, 'position' => null];
+                    }
+
+                    if (! is_array($member) || ! is_string($member['name'] ?? null)) {
+                        return null;
+                    }
+
+                    return [
+                        'name' => $member['name'],
+                        'position' => is_string($member['position'] ?? null) ? $member['position'] : null,
+                    ];
+                })
+                ->filter()
+                ->values()
+                ->all(),
             'selling_target' => $report->selling_target,
             'selling_actual' => $report->selling_actual,
             'booth_package_1' => $report->booth_package_1,
@@ -542,6 +552,32 @@ class QuickReportController extends Controller
             'team' => $query->whereHas('teamMembers', fn (Builder $members) => $members->where('user_id', $user->id)),
             default => abort(403),
         };
+    }
+
+    private function canViewReport(User $user, QuickReport $report): bool
+    {
+        if (
+            $user->hasFullAccess()
+            || $user->activeRoleSlug() === 'admin_event'
+            || (
+                $user->activeRoleSlug() === 'pic'
+                && $user->hasPermission('team_reports.view')
+            )
+        ) {
+            return true;
+        }
+
+        if ($report->event_id === null) {
+            return $user->activeRoleSlug() === 'team'
+                && (int) $report->user_id === (int) $user->id;
+        }
+
+        return $this->visibleEvents($user)->whereKey($report->event_id)->exists();
+    }
+
+    private function formatTime(?string $time): ?string
+    {
+        return $time === null ? null : substr($time, 0, 5);
     }
 
     /**

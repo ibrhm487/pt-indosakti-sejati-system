@@ -273,6 +273,7 @@ class OmfController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'unit' => $product->unit,
+                'brand_id' => $product->brand_id,
                 'brand' => $product->brand?->name,
                 'brand_code' => $product->brand?->code,
                 'available' => $product->availableStock(),

@@ -15,6 +15,7 @@ export default function TeamIndex({
     teamMembers,
     activeRole,
     canQuickReport,
+    standaloneSchedules,
     summary,
 }: {
     upcomingGroups: EventBrandGroup[];
@@ -22,6 +23,40 @@ export default function TeamIndex({
     teamMembers: { id: number; name: string; email: string }[];
     activeRole: string;
     canQuickReport: boolean;
+    standaloneSchedules: {
+        upcoming: {
+            id: number;
+            event_name: string;
+            brand: string | null;
+            event_date: string;
+            start_time: string;
+            end_time: string;
+            venue: string;
+            location: string | null;
+            team_label: string;
+            pic: string | null;
+            remark: string | null;
+            is_today: boolean;
+            my_position: string | null;
+            members: { name: string; position: string }[];
+        }[];
+        past: {
+            id: number;
+            event_name: string;
+            brand: string | null;
+            event_date: string;
+            start_time: string;
+            end_time: string;
+            venue: string;
+            location: string | null;
+            team_label: string;
+            pic: string | null;
+            remark: string | null;
+            is_today: boolean;
+            my_position: string | null;
+            members: { name: string; position: string }[];
+        }[];
+    };
     summary: {
         total: number;
         today: number;
@@ -96,6 +131,49 @@ export default function TeamIndex({
             </TBody>
         </Table>
     );
+    const renderStandaloneSchedules = (
+        schedules: typeof standaloneSchedules.upcoming,
+        heading: string,
+    ) => schedules.length > 0 && (
+        <section>
+            <h2 className="mb-3 text-sm font-semibold text-text">{heading} · Event mandiri</h2>
+            <Table>
+                <THead>
+                    <TR>
+                        <TH>Tanggal &amp; Jam</TH>
+                        <TH>Event / Lokasi</TH>
+                        <TH>Tim &amp; Anggota</TH>
+                        <TH>PIC / Catatan</TH>
+                    </TR>
+                </THead>
+                <TBody>
+                    {schedules.map((schedule) => (
+                        <TR key={schedule.id}>
+                            <TD className="whitespace-nowrap">
+                                <p>{formatDate(schedule.event_date)}{schedule.is_today && <Badge variant="info" className="ml-2">Hari ini</Badge>}</p>
+                                <p className="mt-1 text-xs text-muted">{formatTime(schedule.start_time)}–{formatTime(schedule.end_time)}</p>
+                            </TD>
+                            <TD>
+                                <p className="font-medium text-text">{schedule.event_name}</p>
+                                <p className="text-xs text-muted">{schedule.brand ?? 'Tanpa brand'} · {schedule.venue}</p>
+                                {schedule.location && <p className="text-xs text-muted">{schedule.location}</p>}
+                            </TD>
+                            <TD>
+                                <p className="font-semibold">{schedule.team_label}{schedule.my_position ? ` · ${schedule.my_position}` : ''}</p>
+                                {schedule.members.map((member, index) => (
+                                    <p key={`${schedule.id}-${index}`} className="text-xs text-muted">{member.name} · {member.position}</p>
+                                ))}
+                            </TD>
+                            <TD>
+                                <p>{schedule.pic ?? '—'}</p>
+                                {schedule.remark && <p className="mt-1 text-xs text-muted">{schedule.remark}</p>}
+                            </TD>
+                        </TR>
+                    ))}
+                </TBody>
+            </Table>
+        </section>
+    );
 
     return (
         <AppLayout title={title}>
@@ -104,12 +182,14 @@ export default function TeamIndex({
 
             <div className="grid gap-6 lg:grid-cols-3">
                 <div className="lg:col-span-2">
-                    {upcomingGroups.length === 0 && pastGroups.length === 0 ? (
+                    {upcomingGroups.length === 0 && pastGroups.length === 0 && standaloneSchedules.upcoming.length === 0 && standaloneSchedules.past.length === 0 ? (
                         <EmptyState title={isTeam ? 'Belum ada tugas' : 'Belum ada penugasan tim'} description={isTeam ? 'Penugasan Anda akan muncul di sini setelah PIC menugaskan tim.' : 'Tugaskan tim pada halaman detail event.'} />
                     ) : (
                         <div className="space-y-6">
                             {upcomingGroups.length > 0 && <section><h2 className="mb-3 text-sm font-semibold text-text">Mendatang</h2><EventGroupView groups={upcomingGroups} renderTable={renderRows} /></section>}
                             {pastGroups.length > 0 && <section><h2 className="mb-3 text-sm font-semibold text-text">Selesai / Lewat</h2><EventGroupView groups={pastGroups} renderTable={renderRows} /></section>}
+                            {renderStandaloneSchedules(standaloneSchedules.upcoming, 'Mendatang')}
+                            {renderStandaloneSchedules(standaloneSchedules.past, 'Selesai / Lewat')}
                         </div>
                     )}
                 </div>

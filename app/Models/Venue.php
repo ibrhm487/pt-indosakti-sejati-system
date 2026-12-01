@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'name', 'npsn', 'is_school', 'address', 'city', 'province',
-    'contact_name', 'contact_phone', 'latitude', 'longitude',
+    'contact_name', 'contact_phone', 'event_date', 'latitude', 'longitude',
     'status', 'approved_by', 'approved_at', 'rejection_reason',
 ])]
 class Venue extends Model
@@ -22,6 +22,7 @@ class Venue extends Model
             'is_school' => 'boolean',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
+            'event_date' => 'date',
             'status' => VenueStatus::class,
             'approved_at' => 'datetime',
         ];

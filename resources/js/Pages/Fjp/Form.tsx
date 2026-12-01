@@ -110,9 +110,11 @@ function Section({
 export function FjpFormFields({
     form,
     options,
+    brandRequired = false,
 }: {
     form: InertiaFormProps<FjpFormData>;
     options?: FjpFormOptions;
+    brandRequired?: boolean;
 }) {
     const { data, setData, errors } = form;
     const permitterTotal = data.permitter_total_outlet_canteen_sell_drink === ''
@@ -329,9 +331,10 @@ export function FjpFormFields({
 
             <Section icon={<CalendarClock className="h-3.5 w-3.5" />} title="Jadwal & Target">
                 <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Brand" error={errors.brand_id}>
+                    <Field label={brandRequired ? 'Brand *' : 'Brand'} error={errors.brand_id}>
                         <Select
                             value={data.brand_id}
+                            required={brandRequired}
                             onChange={(e) => changeBrand(e.target.value)}
                         >
                             <option value="">- Pilih brand -</option>
@@ -566,7 +569,11 @@ export default function FjpForm({
             <Head title={title} />
             <form onSubmit={submit}>
                 <Card className="p-5 sm:p-6">
-                    <FjpFormFields form={form} options={options} />
+                    <FjpFormFields
+                        form={form}
+                        options={options}
+                        brandRequired={method === 'post'}
+                    />
                 </Card>
 
                 <div className="mt-4 flex items-center gap-2">

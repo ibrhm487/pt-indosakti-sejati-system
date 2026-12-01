@@ -19,8 +19,10 @@ use Illuminate\Support\Str;
     'sampling_target', 'notes', 'permitter_total_outlet_canteen_sell_drink',
     'permitter_quantity_with_milo', 'permitter_status', 'permitter_quantity_without_milo',
     'team_sampling_quantity_with_milo', 'team_sampling_quantity_without_milo',
+    'pic_team_leader_name', 'pic_spg_name', 'pic_team_member_names',
     'jug_required', 'permit_status', 'team_group_id', 'team_group_label',
     'rejection_reason', 'cancellation_reason', 'status', 'created_by', 'permit_id',
+    'is_non_regular', 'google_place_id', 'latitude', 'longitude', 'needs',
 ])]
 class Fjp extends Model
 {
@@ -53,6 +55,9 @@ class Fjp extends Model
             'team_sampling_quantity_with_milo' => 'integer',
             'team_sampling_quantity_without_milo' => 'integer',
             'permit_status' => PermitStatus::class,
+            'is_non_regular' => 'boolean',
+            'latitude' => 'float',
+            'longitude' => 'float',
         ];
     }
 

@@ -54,4 +54,8 @@ return [
         'ca_bundle' => env('DAPO_CA_BUNDLE') ?: resource_path('certs/cacert.pem'),
     ],
 
+    'google' => [
+        'maps_key' => env('GOOGLE_MAPS_API_KEY'),
+    ],
+
 ];

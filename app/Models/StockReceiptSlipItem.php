@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'stock_receipt_slip_id', 'product_id', 'sku', 'item_name', 'lot_code',
+    'stock_receipt_slip_id', 'product_id', 'item_number', 'sku', 'item_name', 'lot_code',
     'description', 'received_quantity', 'uom', 'expired_date', 'status', 'remark',
 ])]
 class StockReceiptSlipItem extends Model

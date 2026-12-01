@@ -154,14 +154,22 @@ export function navForRole(
                             routeName: 'fjp.index',
                             icon: <ClipboardList className={ic} />,
                             permission: 'fjp.view',
-                            match: 'fjp.index',
-                        },
-                        {
-                            label: 'Pembagian Tim',
-                            routeName: 'fjp.team-assignment',
-                            icon: <UsersRound className={ic} />,
-                            permission: 'fjp.assign_team',
-                            match: 'fjp.team-assignment',
+                            children: [
+                                {
+                                    label: 'Pembagian Tim',
+                                    routeName: 'team-schedules.index',
+                                    icon: <UsersRound className={ic} />,
+                                    permission: 'team_schedules.view',
+                                    match: 'team-schedules*',
+                                },
+                                {
+                                    label: 'FJP Non Reguler',
+                                    routeName: 'fjp.non-regular.index',
+                                    icon: <MapPin className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp-non-reguler*',
+                                },
+                            ],
                         },
                         {
                             label: 'Verifikasi',
@@ -205,6 +213,22 @@ export function navForRole(
                             icon: <Activity className={ic} />,
                             permission: 'quick_reports.view',
                             match: 'quick-reports.*',
+                            children: [
+                                {
+                                    label: 'Tugas Quick Report',
+                                    routeName: 'quick-reports.index',
+                                    icon: <ClipboardList className={ic} />,
+                                    permission: 'quick_reports.view',
+                                    match: 'quick-reports.index',
+                                },
+                                {
+                                    label: 'Riwayat Quick Report',
+                                    routeName: 'quick-reports.history',
+                                    icon: <FileText className={ic} />,
+                                    permission: 'quick_reports.view',
+                                    match: 'quick-reports.history',
+                                },
+                            ],
                         },
                         {
                             label: 'Absensi',
@@ -238,10 +262,10 @@ export function navForRole(
                     ],
                 },
                 {
-                    label: 'Gudang & Dapur',
+                    label: 'Gudang',
                     icon: <Warehouse className={ic} />,
-                    permission: ['warehouse.view', 'kitchen.view'],
-                    description: 'Stok gudang dan operasional dapur.',
+                    permission: 'warehouse.view',
+                    description: 'Stok gudang.',
                     children: [
                         {
                             label: 'Gudang',
@@ -249,13 +273,6 @@ export function navForRole(
                             icon: <Package className={ic} />,
                             permission: 'warehouse.view',
                             match: 'warehouse.*',
-                        },
-                        {
-                            label: 'Kitchen',
-                            routeName: 'kitchen.index',
-                            icon: <UtensilsCrossed className={ic} />,
-                            permission: 'kitchen.view',
-                            match: 'kitchen.*',
                         },
                     ],
                 },
@@ -376,17 +393,23 @@ export function navForRole(
                     items: [
                         {
                             label: 'FJP',
-                            routeName: 'fjp.index',
                             icon: <ClipboardList className={ic} />,
-                            permission: 'fjp.view',
-                            match: 'fjp.index',
-                        },
-                        {
-                            label: 'Lokasi',
-                            routeName: 'venues.index',
-                            icon: <MapPin className={ic} />,
-                            permission: 'venues.view',
-                            match: 'venues.*',
+                            children: [
+                                {
+                                    label: 'Data FJP',
+                                    routeName: 'fjp.index',
+                                    icon: <ClipboardList className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp.*',
+                                },
+                                {
+                                    label: 'FJP Non Reguler',
+                                    routeName: 'fjp.non-regular.index',
+                                    icon: <MapPin className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp-non-reguler*',
+                                },
+                            ],
                         },
                         {
                             label: 'Target Quartal',
@@ -415,32 +438,45 @@ export function navForRole(
                     section: 'Ruang Kerja PIC',
                     items: [
                         {
+                            label: 'Laporan Tim',
+                            routeName: 'team-reports.index',
+                            icon: <BookOpenCheck className={ic} />,
+                            permission: 'team_reports.view',
+                            match: 'team-reports*',
+                        },
+                        {
+                            label: 'Laporan Kitchen',
+                            routeName: 'kitchen-reports.index',
+                            icon: <UtensilsCrossed className={ic} />,
+                            permission: 'kitchen_reports.view',
+                            match: 'kitchen-reports*',
+                        },
+                        {
                             label: 'FJP',
-                            routeName: 'fjp.index',
                             icon: <ClipboardList className={ic} />,
-                            permission: 'fjp.view',
-                            match: 'fjp.*',
+                            children: [
+                                {
+                                    label: 'Data FJP',
+                                    routeName: 'fjp.index',
+                                    icon: <ClipboardList className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp.*',
+                                },
+                                {
+                                    label: 'FJP Non Reguler',
+                                    routeName: 'fjp.non-regular.index',
+                                    icon: <MapPin className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp-non-reguler*',
+                                },
+                            ],
                         },
                         {
-                            label: 'Lokasi',
-                            routeName: 'venues.index',
-                            icon: <MapPin className={ic} />,
-                            permission: 'venues.view',
-                            match: 'venues.*',
-                        },
-                        {
-                            label: 'Verifikasi',
-                            routeName: 'verifications.index',
-                            icon: <ShieldCheck className={ic} />,
-                            permission: ['permits.approve', 'permits.reject', 'venues.approve'],
-                            match: 'verifications.*',
-                        },
-                        {
-                            label: 'Pembagian Tim',
-                            routeName: 'fjp.team-assignment',
-                            icon: <UsersRound className={ic} />,
-                            permission: 'fjp.assign_team_members',
-                            match: 'fjp.team-assignment',
+                            label: 'Catatan PIC',
+                            routeName: 'pic-team-notes.index',
+                            icon: <FileText className={ic} />,
+                            permission: 'team_schedules.assign_members',
+                            match: 'pic-team-notes*',
                         },
                         {
                             label: 'Form Permintaan',
@@ -449,32 +485,6 @@ export function navForRole(
                             permission: 'warehouse.request',
                             match: 'warehouse/mrv*',
                         },
-                        {
-                            label: 'Shift & Gaji',
-                            routeName: 'attendance.payroll',
-                            icon: <Activity className={ic} />,
-                            permission: 'attendance.payroll',
-                            match: 'attendance*',
-                        },
-                    ],
-                },
-                {
-                    section: 'Gudang & Dapur',
-                    items: [
-                        {
-                            label: 'Rekap Stok',
-                            routeName: 'warehouse.inventory.index',
-                            icon: <Warehouse className={ic} />,
-                            permission: 'warehouse.view',
-                            match: 'warehouse/inventory',
-                        },
-                        {
-                            label: 'Kitchen',
-                            routeName: 'kitchen.index',
-                            icon: <UtensilsCrossed className={ic} />,
-                            permission: 'kitchen.view',
-                            match: 'kitchen.*',
-                        },
                     ],
                 },
             ]);
@@ -482,43 +492,28 @@ export function navForRole(
         case 'team':
             return filter([
                 {
-                    items: [dashboard],
-                },
-                {
-                    section: 'Jadwal Tim',
-                    items: [
-                        {
-                            label: 'Jadwal Saya',
-                            routeName: 'team.index',
-                            icon: <CalendarDays className={ic} />,
-                            permission: 'events.view',
-                            match: 'team.*',
-                        },
-                    ],
-                },
-                {
-                    section: 'Laporan & Absensi',
+                    section: 'Laporan',
                     items: [
                         {
                             label: 'Quick Report',
                             routeName: 'quick-reports.index',
                             icon: <Activity className={ic} />,
                             permission: 'quick_reports.view',
-                            match: 'quick-reports.index',
+                            match: 'quick-reports.*',
                         },
                         {
-                            label: 'Riwayat Laporan Saya',
-                            routeName: 'quick-reports.history',
-                            icon: <BookOpenCheck className={ic} />,
-                            permission: 'quick_reports.view',
-                            match: 'quick-reports.history*',
+                            label: 'Laporan Dokumen',
+                            routeName: 'document-reports.index',
+                            icon: <FileText className={ic} />,
+                            permission: 'document_reports.view',
+                            match: 'document-reports*',
                         },
                         {
-                            label: 'Absensi Saya',
-                            routeName: 'attendance.index',
-                            icon: <Activity className={ic} />,
-                            permission: 'attendance.view',
-                            match: 'attendance.index',
+                            label: 'Laporan Activity',
+                            routeName: 'activity-reports.index',
+                            icon: <FileText className={ic} />,
+                            permission: 'activity_reports.view',
+                            match: 'activity-reports*',
                         },
                     ],
                 },
@@ -538,6 +533,13 @@ export function navForRole(
                             icon: <Package className={ic} />,
                             permission: 'warehouse.view',
                             match: 'warehouse/products*',
+                        },
+                        {
+                            label: 'Venue Akan Berjalan',
+                            routeName: 'warehouse.venues.upcoming',
+                            icon: <MapPin className={ic} />,
+                            permission: 'warehouse.view',
+                            match: 'warehouse/venues/upcoming*',
                         },
                         {
                             label: 'Permintaan Masuk / MRV',
@@ -574,17 +576,41 @@ export function navForRole(
         case 'kitchen':
             return filter([
                 {
-                    items: [dashboard],
-                },
-                {
-                    section: 'Dapur',
                     items: [
+                        dashboard,
                         {
-                            label: 'Dapur & Higienitas',
-                            routeName: 'kitchen.index',
-                            icon: <UtensilsCrossed className={ic} />,
-                            permission: 'kitchen.view',
-                            match: 'kitchen.*',
+                            label: 'JADWAL',
+                            routeName: 'kitchen.schedule',
+                            icon: <CalendarDays className={ic} />,
+                            permission: 'kitchen.manage',
+                            match: 'kitchen.schedule',
+                        },
+                        {
+                            label: 'Dokumentasi',
+                            icon: <FileText className={ic} />,
+                            permission: 'kitchen.manage',
+                            match: 'kitchen.documentation.*',
+                            children: [
+                                {
+                                    label: 'Laporan Cuci Peralatan',
+                                    routeName: 'kitchen.documentation.washing',
+                                    icon: <Package className={ic} />,
+                                    permission: 'kitchen.manage',
+                                },
+                                {
+                                    label: 'Laporan Masak',
+                                    routeName: 'kitchen.documentation.cooking',
+                                    icon: <Activity className={ic} />,
+                                    permission: 'kitchen.manage',
+                                },
+                            ],
+                        },
+                        {
+                            label: 'Peralatan',
+                            routeName: 'kitchen.equipment.index',
+                            icon: <Boxes className={ic} />,
+                            permission: 'kitchen.manage',
+                            match: 'kitchen.equipment.*',
                         },
                     ],
                 },
@@ -599,11 +625,55 @@ export function navForRole(
                     section: 'Admin Event',
                     items: [
                         {
+                            label: 'Laporan Tim',
+                            routeName: 'team-reports.index',
+                            icon: <BookOpenCheck className={ic} />,
+                            permission: 'team_reports.view',
+                            match: 'team-reports*',
+                        },
+                        {
+                            label: 'Laporan Kitchen',
+                            routeName: 'kitchen-reports.index',
+                            icon: <UtensilsCrossed className={ic} />,
+                            permission: 'kitchen_reports.view',
+                            match: 'kitchen-reports*',
+                        },
+                        {
                             label: 'FJP',
                             routeName: 'fjp.index',
                             icon: <ClipboardList className={ic} />,
                             permission: 'fjp.view',
+                            children: [
+                                {
+                                    label: 'FJP Reguler',
+                                    routeName: 'fjp.index',
+                                    icon: <ClipboardList className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp.index',
+                                },
+                                {
+                                    label: 'FJP Non Reguler',
+                                    routeName: 'fjp.non-regular.index',
+                                    icon: <MapPin className={ic} />,
+                                    permission: 'fjp.view',
+                                    match: 'fjp-non-reguler*',
+                                },
+                            ],
                             match: 'fjp.*',
+                        },
+                        {
+                            label: 'Laporan Dokumen',
+                            routeName: 'document-reports.index',
+                            icon: <FileText className={ic} />,
+                            permission: 'document_reports.review',
+                            match: 'document-reports*',
+                        },
+                        {
+                            label: 'Laporan Activity',
+                            routeName: 'activity-reports.index',
+                            icon: <FileText className={ic} />,
+                            permission: 'activity_reports.review',
+                            match: 'activity-reports*',
                         },
                         {
                             label: 'Event',
@@ -647,13 +717,6 @@ export function navForRole(
                             icon: <Activity className={ic} />,
                             permission: 'attendance.view',
                             match: 'attendance*',
-                        },
-                        {
-                            label: 'Shift & Gaji',
-                            routeName: 'attendance.payroll',
-                            icon: <Activity className={ic} />,
-                            permission: 'attendance.payroll',
-                            match: 'attendance/payroll*',
                         },
                     ],
                 },

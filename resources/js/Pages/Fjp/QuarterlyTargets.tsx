@@ -7,10 +7,11 @@ type Brand = {
     name: string;
 };
 
-type Target = {
-    id: number | null;
-    quarter: number;
-    start_month: number;
+type Rule = {
+    id: number;
+    name: string;
+    start_date: string;
+    end_date: string;
     target_cups: number;
     target_shifts: number;
 };
@@ -19,28 +20,27 @@ export default function FjpQuarterlyTargets({
     brands,
     brandId,
     year,
-    years,
-    targets,
+    rules,
 }: {
     brands: Brand[];
     brandId: number | null;
     year: number;
-    years: number[];
-    targets: Target[];
+    rules: Rule[];
 }) {
     return (
         <AppLayout title="Target Kuartal">
             <Head title="Target Kuartal" />
             <QuarterlyTargetsEditor
                 title="Target Kuartal"
-                subtitle="Ruang kerja permitter — atur target shift dan cups per brand untuk tiap kuartal."
+                subtitle="Ruang kerja permitter — kelola aturan periode kuartal berdasarkan tanggal manual."
                 brands={brands}
                 brandId={brandId}
                 year={year}
-                years={years}
-                targets={targets}
+                rules={rules}
                 indexRoute="fjp.quarterly-targets.index"
-                updateRoute="fjp.quarterly-targets.update"
+                storeRoute="fjp.quarterly-target-rules.store"
+                updateRoute="fjp.quarterly-target-rules.update"
+                destroyRoute="fjp.quarterly-target-rules.destroy"
             />
         </AppLayout>
     );

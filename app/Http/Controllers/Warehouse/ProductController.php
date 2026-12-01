@@ -122,7 +122,7 @@ class ProductController extends Controller
 
     private function validated(Request $request, ?Product $product = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'sku' => ['required', 'string', 'max:100', Rule::unique('products', 'sku')->ignore($product?->id)],
@@ -138,6 +138,8 @@ class ProductController extends Controller
             'sachets_per_jug' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'is_active' => ['boolean'],
         ]);
+
+        return $data;
     }
 
     public static function slugify(string $name): string

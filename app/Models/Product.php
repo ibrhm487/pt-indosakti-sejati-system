@@ -97,7 +97,7 @@ class Product extends Model
             return 'out_of_stock';
         }
 
-        if ($available <= $this->minimum_stock) {
+        if ($this->minimum_stock !== null && $available <= $this->minimum_stock) {
             return 'low_stock';
         }
 

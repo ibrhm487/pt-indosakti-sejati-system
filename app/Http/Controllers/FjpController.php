@@ -17,6 +17,7 @@ use App\Services\AuditLogger;
 use App\Services\DapoApiService;
 use App\Services\FjpVenueResolver;
 use App\Support\BrandContext;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -47,19 +48,26 @@ class FjpController extends Controller
 
     public function index(Request $request): Response
     {
-        $base = Fjp::query();
+        $user = $request->user();
+        $isPic = $user->activeRoleSlug() === RoleSlug::PIC->value;
+        $base = Fjp::query()->where('is_non_regular', false);
 
-        if ($search = $request->string('search')->toString()) {
-            $base->where(function ($q) use ($search) {
+        if ($search = trim($request->string('search')->toString())) {
+            $searchDate = $this->parseFjpSearchDate($search);
+            $base->where(function ($q) use ($search, $searchDate) {
                 $q->where('event_name', 'like', "%{$search}%")
                     ->orWhere('fjp_number', 'like', "%{$search}%")
                     ->orWhere('school_name', 'like', "%{$search}%");
+
+                if ($searchDate !== null) {
+                    $q->orWhereDate('event_date', $searchDate);
+                }
             });
         }
 
         $brandId = BrandContext::resolve($request);
 
-        if ($brandId) {
+        if ($brandId && Brand::query()->whereKey($brandId)->whereIn('slug', ['milo', 'dancow'])->exists()) {
             $base->where('brand_id', $brandId);
         }
 
@@ -97,12 +105,11 @@ class FjpController extends Controller
             $query->whereIn('status', $legacyStatuses);
         }
 
-        $user = $request->user();
         $canAssignTeam = $this->canAssignFjpTeam($user);
         $canAssignTeamMembers = $this->canAssignFjpTeamMembers($user);
         $teamScheduleDate = today()->addDay()->toDateString();
         $teamScheduleCandidates = $canAssignTeamMembers
-            ? Fjp::query()
+            ? Fjp::query()->where('is_non_regular', false)
                 ->with('venue:id,city,province')
                 ->where(function ($query) use ($teamScheduleDate): void {
                     $query->whereDate('event_date', '>=', $teamScheduleDate)
@@ -383,6 +390,11 @@ class FjpController extends Controller
                 $teamMembers = collect($team['members'] ?? []);
                 $hasCompleteTeam = $teamMembers->contains('position', 'Team Leader')
                     && $teamMembers->contains('position', 'SPG');
+                $plannedSchedule = $fjp->team_group_id === null
+                    ? []
+                    : ($plannedTeamGroupSchedules[($fjp->event_date?->toDateString() ?? '').'|'.$fjp->team_group_id] ?? []);
+                $schoolOrder = collect($plannedSchedule)
+                    ->search(fn (array $school): bool => (int) $school['fjp_id'] === (int) $fjp->id);
 
                 return [
                     'id' => $fjp->id,
@@ -394,6 +406,7 @@ class FjpController extends Controller
                     'event_type_id' => $fjp->event_type_id,
                     'venue_id' => $fjp->venue_id,
                     'event_date' => $fjp->event_date?->toDateString(),
+                    'week_number' => $fjp->event_date?->isoWeek,
                     'start_time' => $fjp->start_time,
                     'sampling_target' => $fjp->sampling_target,
                     'jug_required' => $fjp->jug_required,
@@ -421,6 +434,8 @@ class FjpController extends Controller
                     'permitter_quantity_without_milo' => $fjp->permitter_quantity_without_milo,
                     'team_sampling_quantity_with_milo' => $fjp->team_sampling_quantity_with_milo,
                     'team_sampling_quantity_without_milo' => $fjp->team_sampling_quantity_without_milo,
+                    'pic_team_leader_name' => $fjp->pic_team_leader_name,
+                    'pic_spg_name' => $fjp->pic_spg_name,
                     'has_event' => $fjp->active_events_count > 0,
                     'team' => $team === null
                         ? null
@@ -438,6 +453,7 @@ class FjpController extends Controller
                     'planned_team_group_schedule' => $fjp->team_group_id === null
                         ? []
                         : ($plannedTeamGroupSchedules[($fjp->event_date?->toDateString() ?? '').'|'.$fjp->team_group_id] ?? []),
+                    'school_order' => $schoolOrder === false ? null : $schoolOrder + 1,
                 ];
             });
 
@@ -461,6 +477,8 @@ class FjpController extends Controller
             'teamScheduleDate' => $teamScheduleDate,
             'teamScheduleCandidates' => $teamScheduleCandidates,
             'canUpdateStatus' => $user->hasPermission('fjp.status.update'),
+            'isPic' => $isPic,
+            'isPermitter' => $user->activeRoleSlug() === RoleSlug::PERMITTER->value,
             'statusOptions' => collect(self::STATUS_OPTIONS)->map(fn ($label, $value) => [
                 'value' => $value,
                 'label' => $label,
@@ -559,12 +577,12 @@ class FjpController extends Controller
                 ->map(fn (Collection $group): array => $group->pluck('id')->map(fn ($id): int => (int) $id)->all());
             $groupEvents = Event::query()
                 ->where($whereTeamGroups)
-                ->where('status', '!=', EventStatus::CANCELLED->value)
                 ->with([
+                    'fjp:id,status',
                     'teamMembers.user:id,name,phone',
                     'teamMembers.personnel:id,name,role,phone',
                 ])
-                ->get(['id', 'fjp_id', 'team_group_id', 'event_date'])
+                ->get(['id', 'fjp_id', 'team_group_id', 'event_date', 'status'])
                 ->groupBy(fn (Event $event): string => ($event->event_date?->toDateString() ?? '').'|'.$event->team_group_id);
             $schedulesByGroup = $groupSchools
                 ->groupBy(fn (Fjp $fjp): string => ($fjp->event_date?->toDateString() ?? '').'|'.$fjp->team_group_id)
@@ -593,6 +611,9 @@ class FjpController extends Controller
                     $canAssignTeamMembers,
                 ): void {
                     $events = $groupEvents->get($key, collect());
+                    $hasActiveEvent = $events->contains(
+                        fn (Event $event): bool => $event->status !== EventStatus::CANCELLED,
+                    );
                     $members = $events
                         ->flatMap(fn (Event $event) => $event->teamMembers->map(fn ($member): array => [
                             'personnel_id' => $member->personnel_id === null ? null : (int) $member->personnel_id,
@@ -619,11 +640,13 @@ class FjpController extends Controller
                             fn (Event $event): bool => $this->isTeamEventEditable($event),
                         ),
                         'schedule' => $schedulesByGroup->get($key, []),
-                        'assignment_status_label' => $positions->contains('Team Leader') && $positions->contains('SPG')
-                            ? 'Jadwal siap dilaksanakan'
-                            : ($positions->isNotEmpty()
-                                ? 'Anggota sedang ditugaskan'
-                                : 'Menunggu pembagian anggota oleh PIC'),
+                        'assignment_status_label' => ! $hasActiveEvent && $events->isNotEmpty()
+                            ? 'Event dibatalkan'
+                            : ($positions->contains('Team Leader') && $positions->contains('SPG')
+                                ? 'Jadwal siap dilaksanakan'
+                                : ($positions->isNotEmpty()
+                                    ? 'Anggota sedang ditugaskan'
+                                    : 'Menunggu pembagian anggota oleh PIC')),
                     ];
                 });
         }
@@ -733,9 +756,10 @@ class FjpController extends Controller
             'permitter_quantity_without_milo' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'team_sampling_quantity_with_milo' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'team_sampling_quantity_without_milo' => ['sometimes', 'nullable', 'integer', 'min:0'],
+            'pic_team_leader_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'pic_spg_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'team_number' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:25'],
         ]);
-
         if ($data === []) {
             return back()->with('info', 'Tidak ada perubahan untuk disimpan.');
         }
@@ -746,6 +770,20 @@ class FjpController extends Controller
 
         if (array_key_exists('dapodik_source', $data)) {
             $data['dapodik_synced_at'] = now();
+        }
+
+        $picTeamFields = ['pic_team_leader_name', 'pic_spg_name'];
+        if (array_intersect($picTeamFields, array_keys($data)) !== []) {
+            abort_unless(
+                $request->user()->activeRoleSlug() === RoleSlug::PIC->value && ! $fjp->is_non_regular,
+                403,
+            );
+
+            if ($this->generalStatus((string) $fjp->status) !== Fjp::STATUS_CONFIRM) {
+                throw ValidationException::withMessages([
+                    'pic_team_leader_name' => 'Anggota tim PIC hanya dapat diisi setelah FJP berstatus Confirm.',
+                ]);
+            }
         }
 
         $this->validatePermittersAgainstTotal(array_merge(
@@ -803,6 +841,51 @@ class FjpController extends Controller
         }
 
         $fjp->update($data);
+
+        $picTeamChanges = array_intersect_key($data, array_flip($picTeamFields));
+        if ($picTeamChanges !== [] && ($fjp->team_group_id !== null || filled($fjp->team_group_label))) {
+            $sharedPicTeamValues = $fjp->only($picTeamFields);
+            $sameTeamQuery = Fjp::query()
+                ->where('is_non_regular', false)
+                ->where($fjp->getQualifiedKeyName(), '!=', $fjp->getKey());
+
+            if ($fjp->team_group_id !== null) {
+                $sameTeamQuery->where('team_group_id', $fjp->team_group_id);
+            } else {
+                $sameTeamQuery
+                    ->whereNull('team_group_id')
+                    ->where('team_group_label', $fjp->team_group_label);
+            }
+
+            if ($fjp->brand_id === null) {
+                $sameTeamQuery->whereNull('brand_id');
+            } else {
+                $sameTeamQuery->where('brand_id', $fjp->brand_id);
+            }
+
+            if ($fjp->event_date === null) {
+                $sameTeamQuery->whereNull('event_date');
+            } else {
+                $sameTeamQuery->whereDate('event_date', $fjp->event_date->toDateString());
+            }
+
+            foreach ($sameTeamQuery->get() as $teamFjp) {
+                $previousValues = $teamFjp->only($picTeamFields);
+                if ($previousValues === $sharedPicTeamValues) {
+                    continue;
+                }
+
+                $teamFjp->update($sharedPicTeamValues);
+                AuditLogger::log(
+                    'SYNC_FJP_PIC_TEAM_ASSIGNMENT',
+                    'fjp',
+                    $teamFjp,
+                    $previousValues,
+                    $sharedPicTeamValues,
+                );
+            }
+        }
+
         $venues->syncLocation($fjp);
 
         if (array_key_exists('event_date', $data) || array_key_exists('start_time', $data)) {
@@ -1107,7 +1190,8 @@ class FjpController extends Controller
 
     public function store(Request $request, FjpVenueResolver $venues)
     {
-        $data = $this->validated($request);
+        $data = $this->validated($request, true);
+        $this->ensureRegularFjpBrand($data['brand_id'] ?? null);
         if (($data['jumlah_siswa_dapodik'] ?? null) === null && ($data['dapodik_source'] ?? null) === 'Manual') {
             $data['dapodik_source'] = null;
         }
@@ -1137,7 +1221,9 @@ class FjpController extends Controller
     ): RedirectResponse {
         $data = $request->validate([
             'npsn' => ['required', 'string', 'max:20'],
+            'brand_id' => ['required', 'integer', 'exists:brands,id'],
         ]);
+        $this->ensureRegularFjpBrand((int) $data['brand_id']);
 
         try {
             $detail = $dapo->detail($data['npsn']);
@@ -1159,7 +1245,7 @@ class FjpController extends Controller
                 'fjp_number' => Fjp::generateNumber(),
                 'event_name' => $schoolName,
                 'school_name' => $schoolName,
-                'brand_id' => $data['brand_id'] ?? null,
+                'brand_id' => $data['brand_id'],
                 'event_type_id' => $data['event_type_id'] ?? null,
                 'npsn' => $detail['npsn'] ?? $data['npsn'],
                 'address' => $detail['address'] ?? null,
@@ -1186,7 +1272,7 @@ class FjpController extends Controller
             'source' => self::DAPODIK_SOURCE,
         ]);
 
-        return back()->with('success', 'Sekolah Dapodik ditambahkan sebagai FJP draft. Lengkapi brand dan jadwal saat diperlukan.');
+        return back()->with('success', 'Sekolah Dapodik ditambahkan sebagai FJP draft. Lengkapi jadwal saat diperlukan.');
     }
 
     public function storeDapodikSchools(
@@ -1210,9 +1296,10 @@ class FjpController extends Controller
             'schools.*.team_number' => ['nullable', 'integer', 'min:1', 'max:25'],
             'schools.*.event_date' => ['nullable', 'date'],
             'schools.*.start_time' => ['nullable', 'date_format:H:i'],
-            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
+            'brand_id' => ['required', 'integer', 'exists:brands,id'],
             'event_type_id' => ['nullable', 'integer', 'exists:event_types,id'],
         ]);
+        $this->ensureRegularFjpBrand((int) $data['brand_id']);
 
         if (! empty($data['brand_id'])) {
             $schoolSamplingType = EventType::query()
@@ -1472,6 +1559,7 @@ class FjpController extends Controller
     public function update(Request $request, Fjp $fjp, FjpVenueResolver $venues)
     {
         $data = $this->validated($request);
+        $this->ensureRegularFjpBrand($data['brand_id'] ?? null);
 
         if (($data['jumlah_siswa_dapodik'] ?? null) === null && ($data['dapodik_source'] ?? null) === 'Manual') {
             $data['dapodik_source'] = null;
@@ -1704,8 +1792,10 @@ class FjpController extends Controller
     private function formOptions(): array
     {
         return [
-            'brands' => Brand::where('is_active', true)->orderBy('name')->get(['id', 'name']),
-            'eventTypes' => EventType::where('is_active', true)->orderBy('name')->get(['id', 'brand_id', 'name', 'slug']),
+            'brands' => Brand::where('is_active', true)->whereIn('slug', ['milo', 'dancow'])->orderBy('name')->get(['id', 'name']),
+            'eventTypes' => EventType::where('is_active', true)->where(function ($query) {
+                $query->whereNull('brand_id')->orWhereHas('brand', fn ($brand) => $brand->whereIn('slug', ['milo', 'dancow']));
+            })->orderBy('name')->get(['id', 'brand_id', 'name', 'slug']),
             'cities' => collect()
                 ->merge(Venue::query()->whereNotNull('city')->distinct()->pluck('city'))
                 ->merge(Fjp::query()->whereNotNull('city')->distinct()->pluck('city'))
@@ -1823,11 +1913,11 @@ class FjpController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function validated(Request $request): array
+    private function validated(Request $request, bool $requireBrand = false): array
     {
         $data = $request->validate([
             'event_name' => ['nullable', 'string', 'max:255'],
-            'brand_id' => ['nullable', 'exists:brands,id'],
+            'brand_id' => [$requireBrand ? 'required' : 'nullable', 'integer', 'exists:brands,id'],
             'event_type_id' => ['nullable', 'exists:event_types,id'],
             'school_name' => ['nullable', 'string', 'max:255'],
             'npsn' => ['nullable', 'string', 'max:20'],
@@ -1876,6 +1966,15 @@ class FjpController extends Controller
         return $data;
     }
 
+    private function ensureRegularFjpBrand(?int $brandId): void
+    {
+        if ($brandId !== null && ! Brand::query()->whereKey($brandId)->whereIn('slug', ['milo', 'dancow'])->exists()) {
+            throw ValidationException::withMessages([
+                'brand_id' => 'FJP sekolah reguler hanya tersedia untuk brand Milo dan Dancow.',
+            ]);
+        }
+    }
+
     /**
      * @param  array<string, mixed>  $data
      */
@@ -1895,5 +1994,23 @@ class FjpController extends Controller
                 'permitter_total_outlet_canteen_sell_drink' => 'Jumlah kuantitas with dan without MILO tidak boleh melebihi total outlet.',
             ]);
         }
+    }
+
+    private function parseFjpSearchDate(string $value): ?string
+    {
+        foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'Y/m/d'] as $format) {
+            try {
+                $date = Carbon::createFromFormat('!'.$format, $value);
+            } catch (\Throwable) {
+                continue;
+            }
+
+            $errors = Carbon::getLastErrors();
+            if ($date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $date->toDateString();
+            }
+        }
+
+        return null;
     }
 }

@@ -226,6 +226,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
     public function test_pic_can_create_a_jakarta_fjp_draft_from_dapodik(): void
     {
         $pic = $this->user('pic@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->mock(DapoApiService::class, function ($mock): void {
             $mock->shouldReceive('detail')
@@ -246,7 +247,10 @@ class FjpDapodikAndAttachmentTest extends TestCase
 
         $this->actingAs($pic)
             ->from(route('fjp.index'))
-            ->post(route('fjp.dapodik-schools.store'), ['npsn' => '20998879'])
+            ->post(route('fjp.dapodik-schools.store'), [
+                'npsn' => '20998879',
+                'brand_id' => $brand->id,
+            ])
             ->assertRedirect(route('fjp.index'))
             ->assertSessionHasNoErrors();
 
@@ -259,11 +263,40 @@ class FjpDapodikAndAttachmentTest extends TestCase
         $this->assertSame('Senayan', $fjp->kelurahan);
         $this->assertSame(525, $fjp->jumlah_siswa_dapodik);
         $this->assertSame(Fjp::STATUS_PLAN, $fjp->status);
-        $this->assertNull($fjp->brand_id);
+        $this->assertSame($brand->id, $fjp->brand_id);
         $this->assertNull($fjp->event_date);
         $this->assertSame($pic->id, $fjp->created_by);
         $this->assertSame('Dapodik (dapo.kemendikdasmen.go.id)', $fjp->dapodik_source);
         $this->assertNotNull($fjp->venue_id);
+    }
+
+    public function test_dapodik_fjp_creation_requires_a_brand_before_lookup(): void
+    {
+        $pic = $this->user('pic@indosakti.com');
+        $this->mock(DapoApiService::class, function ($mock): void {
+            $mock->shouldNotReceive('detail');
+        });
+
+        $this->actingAs($pic)
+            ->from(route('fjp.index'))
+            ->post(route('fjp.dapodik-schools.store'), ['npsn' => '20998895'])
+            ->assertRedirect(route('fjp.index'))
+            ->assertSessionHasErrors([
+                'brand_id' => 'The brand id field is required.',
+            ]);
+
+        $this->actingAs($pic)
+            ->from(route('fjp.index'))
+            ->post(route('fjp.dapodik-schools.batch'), [
+                'schools' => [['npsn' => '20998896']],
+            ])
+            ->assertRedirect(route('fjp.index'))
+            ->assertSessionHasErrors([
+                'brand_id' => 'The brand id field is required.',
+            ]);
+
+        $this->assertDatabaseMissing('fjp', ['npsn' => '20998895']);
+        $this->assertDatabaseMissing('fjp', ['npsn' => '20998896']);
     }
 
     public function test_user_can_create_multiple_fjp_drafts_from_dapodik_rows(): void
@@ -376,6 +409,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
     public function test_dapodik_batch_persists_school_groups_without_creating_events(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->mock(DapoApiService::class, function ($mock): void {
             foreach ([
@@ -402,6 +436,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
                     ['npsn' => '20998892', 'team_number' => 1],
                     ['npsn' => '20998893', 'team_number' => 2],
                 ],
+                'brand_id' => $brand->id,
             ])
             ->assertRedirect(route('fjp.index'))
             ->assertSessionHasNoErrors();
@@ -447,6 +482,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
     public function test_dapodik_batch_rejects_an_invalid_school_without_creating_partial_fjp_rows(): void
     {
         $pic = $this->user('pic@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->mock(DapoApiService::class, function ($mock): void {
             $mock->shouldReceive('detail')
@@ -474,6 +510,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
                     ['npsn' => '20998883'],
                     ['npsn' => '20998884'],
                 ],
+                'brand_id' => $brand->id,
             ])
             ->assertRedirect(route('fjp.index'))
             ->assertSessionHasErrors([
@@ -502,6 +539,7 @@ class FjpDapodikAndAttachmentTest extends TestCase
     public function test_dapodik_school_draft_rejects_non_jakarta_schools(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->mock(DapoApiService::class, function ($mock): void {
             $mock->shouldReceive('detail')
@@ -517,7 +555,10 @@ class FjpDapodikAndAttachmentTest extends TestCase
 
         $this->actingAs($permitter)
             ->from(route('fjp.index'))
-            ->post(route('fjp.dapodik-schools.store'), ['npsn' => '20998880'])
+            ->post(route('fjp.dapodik-schools.store'), [
+                'npsn' => '20998880',
+                'brand_id' => $brand->id,
+            ])
             ->assertSessionHasErrors([
                 'npsn' => 'Pilih sekolah Jabodetabek yang terdaftar di Dapodik.',
             ]);
@@ -577,9 +618,11 @@ class FjpDapodikAndAttachmentTest extends TestCase
     public function test_fjp_defaults_sampling_target_to_the_school_reported_student_count(): void
     {
         $permitter = $this->user('permitter@indosakti.com');
+        $brand = Brand::where('is_active', true)->orderBy('name')->firstOrFail();
 
         $this->actingAs($permitter)
             ->post(route('fjp.store'), [
+                'brand_id' => $brand->id,
                 'school_name' => 'SMPN Target Otomatis',
                 'npsn' => '20998878',
                 'jumlah_siswa_sekolah' => 425,

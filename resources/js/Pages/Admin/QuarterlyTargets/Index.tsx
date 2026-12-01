@@ -8,10 +8,11 @@ type Brand = {
     name: string;
 };
 
-type Target = {
-    id: number | null;
-    quarter: number;
-    start_month: number;
+type Rule = {
+    id: number;
+    name: string;
+    start_date: string;
+    end_date: string;
     target_cups: number;
     target_shifts: number;
 };
@@ -20,28 +21,27 @@ export default function QuarterlyTargetsIndex({
     brands,
     brandId,
     year,
-    years,
-    targets,
+    rules,
 }: {
     brands: Brand[];
     brandId: number | null;
     year: number;
-    years: number[];
-    targets: Target[];
+    rules: Rule[];
 }) {
     return (
         <AppLayout title="Target Kuartal">
             <Head title="Target Kuartal" />
             <QuarterlyTargetsEditor
                 title="Pengaturan Target Kuartal"
-                subtitle="Target shift dan cups per brand untuk tiap kuartal; realisasi mengikuti pengeluaran produk MRV dari gudang."
+                subtitle="Atur periode kuartal secara manual berdasarkan tanggal, tahun, target shift, dan cups."
                 brands={brands}
                 brandId={brandId}
                 year={year}
-                years={years}
-                targets={targets}
+                rules={rules}
                 indexRoute="admin.quarterly-targets.index"
-                updateRoute="admin.quarterly-targets.update"
+                storeRoute="admin.quarterly-target-rules.store"
+                updateRoute="admin.quarterly-target-rules.update"
+                destroyRoute="admin.quarterly-target-rules.destroy"
                 headerActions={
                     <Button
                         type="button"

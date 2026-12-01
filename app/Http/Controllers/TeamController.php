@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
+use App\Models\TeamSchedule;
 use App\Models\User;
 use App\Support\EventGrouping;
 use Illuminate\Http\Request;
@@ -102,19 +103,80 @@ class TeamController extends Controller
         $upcomingRows = $upcoming->map($mapRow);
         $pastRows = $past->map($mapRow);
 
+        $scheduleQuery = TeamSchedule::query()
+            ->with([
+                'brand:id,name',
+                'pic:id,name',
+                'members.personnel:id,user_id,name,role,phone',
+                'members.personnel.user:id,name',
+            ]);
+
+        if ($user->hasRole('pic') && ! $user->hasFullAccess()) {
+            $scheduleQuery->where('pic_id', $user->id);
+        }
+
+        if ($user->hasRole('team') && ! $user->hasFullAccess() && ! $user->hasRole('pic') && ! $user->hasRole('admin_event')) {
+            $scheduleQuery->whereHas('members.personnel', fn ($query) => $query->where('user_id', $user->id));
+        }
+
+        $scheduleRows = $scheduleQuery
+            ->orderBy('event_date')
+            ->orderBy('start_time')
+            ->get()
+            ->map(function (TeamSchedule $schedule) use ($today, $user): array {
+                $myMember = $schedule->members->first(
+                    fn ($member): bool => $member->personnel?->user_id === $user->id,
+                );
+
+                return [
+                    'id' => (int) $schedule->id,
+                    'event_name' => $schedule->event_name,
+                    'brand' => $schedule->brand?->name,
+                    'event_date' => $schedule->event_date->toDateString(),
+                    'start_time' => substr((string) $schedule->start_time, 0, 5),
+                    'end_time' => substr((string) $schedule->end_time, 0, 5),
+                    'venue' => $schedule->venue,
+                    'location' => $schedule->location,
+                    'team_label' => 'Tim '.$schedule->team_number,
+                    'pic' => $schedule->pic?->name,
+                    'remark' => $schedule->remark,
+                    'is_today' => $schedule->event_date->toDateString() === $today,
+                    'my_position' => $myMember?->position,
+                    'members' => $schedule->members
+                        ->sortBy(fn ($member): int => $member->position === 'Team Leader' ? 0 : 1)
+                        ->map(fn ($member): array => [
+                            'name' => $member->personnel?->name ?? '-',
+                            'position' => $member->position,
+                        ])
+                        ->values()
+                        ->all(),
+                ];
+            });
+        $upcomingSchedules = $scheduleRows
+            ->filter(fn (array $schedule): bool => $schedule['event_date'] >= $today)
+            ->values();
+        $pastSchedules = $scheduleRows
+            ->filter(fn (array $schedule): bool => $schedule['event_date'] < $today)
+            ->sortByDesc('event_date')
+            ->values();
+
         return Inertia::render('Team/Index', [
             'upcomingGroups' => EventGrouping::group($upcomingRows, 'asc'),
             'pastGroups' => EventGrouping::group($pastRows, 'desc'),
+            'standaloneSchedules' => [
+                'upcoming' => $upcomingSchedules,
+                'past' => $pastSchedules,
+            ],
             'teamMembers' => User::whereHas('roles', fn ($q) => $q->where('slug', 'team'))->get(['id', 'name', 'email']),
             'activeRole' => $user->activeRoleSlug(),
             'canQuickReport' => $user->hasPermission('quick_reports.create'),
             'summary' => [
-                'total' => $eventsCollection->count(),
-                'today' => $upcomingRows->where('is_today', true)->count(),
-                'upcoming' => $upcomingRows->count(),
+                'total' => $eventsCollection->count() + $scheduleRows->count(),
+                'today' => $upcomingRows->where('is_today', true)->count() + $upcomingSchedules->where('is_today', true)->count(),
+                'upcoming' => $upcomingRows->count() + $upcomingSchedules->count(),
                 'completed' => $eventsCollection
                     ->filter(fn (Event $event) => $event->status->value === 'completed')
-                    ->count(),
+                    ->count() + $pastSchedules->count(),
             ],
         ]);
     }

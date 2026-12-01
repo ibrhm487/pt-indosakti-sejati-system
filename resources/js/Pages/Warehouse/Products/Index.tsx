@@ -34,7 +34,7 @@ type ProductRow = {
     unit: string;
     units_per_case: number | null;
     default_lot_code: string | null;
-    minimum_stock: number;
+    minimum_stock: number | null;
     on_hand: number;
     reserved: number;
     available: number;
@@ -168,7 +168,7 @@ export default function ProductsIndex({
                                         <TD className="text-right">
                                             {formatNumber(p.on_hand)} {p.unit}
                                             <span className="block text-xs text-muted">
-                                                min {formatNumber(p.minimum_stock)}
+                                                min {p.minimum_stock == null ? '-' : formatNumber(p.minimum_stock)}
                                             </span>
                                         </TD>
                                         <TD className="text-right">{formatNumber(p.available)}</TD>

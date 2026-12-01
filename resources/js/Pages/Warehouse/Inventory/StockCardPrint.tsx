@@ -282,7 +282,7 @@ export default function StockCardPrint({ card }: { card: StockCardData }) {
                                 <th rowSpan={2}>Outgoing / Damage</th>
                             </tr>
                             <tr>
-                                <th>Document No</th>
+                                <th>MRV/MRS No</th>
                                 <th>Qty</th>
                                 <th>UOM</th>
                             </tr>
